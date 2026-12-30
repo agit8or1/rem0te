@@ -194,7 +194,8 @@ async function all() {
   const b2 = await mkEp(birch, 'B-WIN');
   const acmeIds = [a030, a018, aCur, aPre, aLin, aNoSecret, aSouth, ...aSpare].map((e) => e.id);
 
-  await startApi(BASE_PORT);
+  const testOrigin = `http://127.0.0.1:${BASE_PORT}`;
+  await startApi(BASE_PORT, { PUBLIC_API_URL: testOrigin });
   let S = { admin: await login(admin.email), owen: await login(owen.email), bea: await login(bea.email) };
   const card = async (s, ep) => req('GET', `/endpoints/${ep.id}/agent`, { s });
   const auto = async (ep, s = S.owen) => (await card(s, ep)).data?.autoUpdate;
@@ -257,7 +258,10 @@ async function all() {
   c = await auto(aLin);
   check(c?.state === 'manual' && c.reason === 'read_only_agent' && /curl -fsSL .*\/api\/v1\/public\/install\/linux\.sh \| sudo bash/.test(c.manual?.command ?? ''), 'a-linux: manual update required, with the curl | sudo bash command', JSON.stringify(c));
   c = await auto(aNoSecret);
-  check(c?.state === 'manual' && c.reason === 'no_device_secret' && /windows\.ps1\?token=<token from Add device>' \| iex/.test(c.manual?.command ?? ''), 'A-NOSECRET: manual, with the installer command that needs an enrolment token', JSON.stringify(c));
+  // Check the displayed text only. Never execute it or print a returned token.
+  const expectedManual = `Invoke-RestMethod '${testOrigin}/api/v1/public/install/windows.ps1?token=<token from Add device>' | Invoke-Expression`;
+  check(c?.state === 'manual' && c.reason === 'no_device_secret' && c.manual?.command === expectedManual,
+    'A-NOSECRET: manual, with the installer command that needs an enrolment token');
   c = await auto(aSpare[0]);
   check(c?.state === 'queued' && c.reason === 'next_heartbeat', 'A-SPARE-0 (not yet checked in since): queued for its next check-in', JSON.stringify(c));
 
