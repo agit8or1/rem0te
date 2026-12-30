@@ -5,9 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.16] — 2026-12-29 · *Gimbal*
+
+Keep the corrected API contract test and development lock alongside the worker scope tests.
+
+Roadmap: no item moved
+
 ## [0.308.15] — 2026-12-29 · *Gimbal*
 
 Include the corrected API contract test and minimatch lock in the Linux worker integration.
+
+Roadmap: no item moved
+
+## [0.308.13] — 2026-12-29 · *Gimbal*
+
+Keep the worker poll, migration and tenant scope tests with the updated browser and API workflow checks.
 
 Roadmap: no item moved
 
@@ -23,15 +35,35 @@ Bring the Plinth scanner and fixture checks into Gimbal. Wait for the refusal au
 
 Roadmap: no item moved
 
+## [0.308.9] — 2026-12-28 · *Gimbal*
+
+Keep the worker route and tenant schedule tests in sync with the updated parent and its fixture isolation checks.
+
+Roadmap: no item moved
+
 ## [0.308.8] — 2026-12-28 · *Gimbal*
 
 Carry the AppLocker validation, isolated test credentials, dashboard paging and end-to-end workflow regression checks from Plinth into the Linux worker branch.
 
 Roadmap: no item moved
 
+## [0.308.5] — 2026-12-28 · *Gimbal*
+
+Limit each migration test to the heartbeat’s agent status block. Require the complete error handler and reject unrelated version or rotation logic before running the fixture. Neither installer changes.
+
+Roadmap: no item moved
+
+## [0.308.3] — 2026-12-28 · *Gimbal*
+
+Keep the worker update route and inventory tests alongside the parent branch’s scope declarations. Carry over R19 coverage for both credential-free MDM returns and the exact tenant report list from migrations 0139 and 0245. No access or report behavior changes.
+
+Roadmap: no item moved
+
 ## [0.308.2] — 2026-12-28 · *Gimbal*
 
 **The worker poll declares the `filtered` scope 0.308.0 made it reach (§166).** Since 0.308.0 `POST enrollment/worker/poll` decides the Linux worker's self-update through `AgentAutoUpdateService.forWorker`, which reads the client-update policies' group rules through a visibility where-clause, as the heartbeat's decision for Windows already does. The heartbeat declared `filtered`; the worker poll now does too. `docs/route-inventory.json` is regenerated. Declaration only: nothing is narrowed or widened.
+
+Record the group visibility filter used by Linux worker updates in the worker poll route. Keep its credential, endpoint and owner declarations. Test the route and its inventory entry together. Carry forward the patch policy and Linux signing inventory corrections from #433. No permission or update behaviour changes.
 
 Roadmap: no item moved
 

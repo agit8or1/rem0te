@@ -16,8 +16,8 @@
 //     PostgreSQL's round() on a double;
 //   - fleet-sql.ts only reads: one bound array of ids, every query a
 //     Prisma.sql template, no unsafe raw, no join or raw fragment, no write;
-//   - the tenant schedule's reports are the same three in the API, the web
-//     and 0139, all schedulable.
+//   - 0139's original tenant reports plus exactly the two lifecycle exports
+//     added by 0245, with the same tenant boundary.
 // The equality of every figure with the in-memory reports is
 // e2e-fleet-aggregates.mjs's, against a seeded database.
 
@@ -166,13 +166,20 @@ check('fleet-sql imports only Prisma, the service type and the shared constants'
   === J(['@prisma/client', '../prisma/prisma.service', '../patching/summary', '../common/connectivity', '../common/agent-identity', './endpoint-health']));
 
 // ── The tenant schedule's reports ───────────────────────────────────────────
-// 0.303.3 (the owner's decision of 2026-12-27, §142): 0245 re-makes 0139's CHECK with the two end-of-support exports.
 const m0139 = read('apps/api/prisma/migrations/0139_fleet_aggregates_tenant_schedules/migration.sql');
+const chk = [...((m0139.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
 const m0245 = read('apps/api/prisma/migrations/0245_app_lifecycle_tenant_schedule/migration.sql');
-const chk = [...((m0245.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
-check('TENANT_LEVEL_REPORTS: the Center\'s three reports and (0.303.3) the two end-of-support exports read a tenant, all schedulable, and 0245\'s CHECK names the same, in order',
-  J(SF.TENANT_LEVEL_REPORTS) === J(['security-summary', 'security-findings', 'security-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices']) && J(chk) === J(SF.TENANT_LEVEL_REPORTS)
-    && SF.TENANT_LEVEL_REPORTS.every((r) => SF.isTenantLevelReport(r)) && !SF.isTenantLevelReport('security-vulnerabilities') && !SF.isTenantLevelReport('patch-compliance'), J(chk));
+const tenantCheck = (m0245.match(/ADD CONSTRAINT "ReportSchedule_tenant_level" CHECK \(([^;]+)\);/) ?? [])[1] ?? '';
+const chk245 = [...((tenantCheck.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+const originalReports = ['security-summary', 'security-findings', 'security-devices'];
+check('0139 keeps its original three reports in order', J(chk) === J(originalReports), J(chk));
+check('0245 adds only the two lifecycle exports and matches the API in order',
+  J(chk245) === J([...originalReports, 'security-app-lifecycle', 'security-app-lifecycle-devices']) && J(chk245) === J(SF.TENANT_LEVEL_REPORTS), J(chk245));
+check('0245 keeps schedules scoped to one tenant without a customer or site',
+  /"customerId" IS NULL AND "siteId" IS NULL AND "tenantId" = "reportTenantId"/.test(tenantCheck));
+check('all tenant reports are schedulable and adjacent reports remain excluded',
+  SF.TENANT_LEVEL_REPORTS.every((r) => SF.isTenantLevelReport(r) && SF.SCHEDULE_FORMATS[r]?.length > 0)
+    && !SF.isTenantLevelReport('security-vulnerabilities') && !SF.isTenantLevelReport('patch-compliance'));
 check('0139: a tenant\'s schedule names no customer and no site and its tenantId is that tenant; the function only reads its argument',
   /"customerId" IS NULL AND "siteId" IS NULL AND "tenantId" = "reportTenantId"/.test(m0139) && /LANGUAGE plpgsql STABLE/.test(m0139)
     && /RETURN t::timestamptz;\s*EXCEPTION WHEN others THEN\s*RETURN NULL;/.test(m0139) && /ON DELETE CASCADE/.test(m0139));
