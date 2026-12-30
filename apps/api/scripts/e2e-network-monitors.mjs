@@ -36,7 +36,7 @@
  * contacted.
  */
 import { PrismaClient } from '@prisma/client';
-import { networkFixtureEnv } from './lib/fixture-isolation.mjs';
+import { committedNetworkAlert, networkFixtureEnv } from './lib/fixture-isolation.mjs';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
@@ -335,7 +335,7 @@ async function all() {
   m = await checks(tcpMon.id);
   check(m?.lastStatus === 'down' && m.lastReason === 'refused' && m.consecutiveFailures === 1 && !(await openAlert(tcpMon.id)), 'one failure is under the threshold of two: no alert', J(m && { s: m.lastStatus, r: m.lastReason, f: m.consecutiveFailures }));
   await checks(tcpMon.id);
-  let a = await openAlert(tcpMon.id);
+  let a = await committedNetworkAlert(waitFor, openAlert, tcpMon.id);
   check(!!a && a.kind === 'NETWORK_MONITOR' && a.customerId === A.id && a.endpointId === null && a.ruleKey === tcpMon.ruleKey && a.severity === 'WARNING' && /Database port \(TCP 127\.0\.0\.1:\d+\): connection refused/.test(a.title), 'the second failure raises one MonitorAlert: the customer, no computer, the monitor\'s rule key', J(a));
   r = await req('GET', `/monitoring/alerts?businessId=${A.id}`, { s: S.ownerA });
   check(r.status === 200 && J(r.data).includes(a?.id ?? 'x'), 'it is in the ordinary alert list', msg(r));
@@ -360,9 +360,8 @@ async function all() {
   check(r.status === 201 || r.status === 200, 'a window on this monitor\'s rule key', msg(r));
   await tcpUp(false);
   await checks(tcpMon.id, 2);
-  a = await openAlert(tcpMon.id);
-  const held = await waitFor(async () => { const x = await prisma.monitorAlert.findUnique({ where: { id: a?.id ?? 'x' } }); return x?.suppressed ? x : null; });
-  check(!!a && !!held, 'the alert is raised and marked suppressed', J(a && { id: a.id }));
+  a = await committedNetworkAlert(waitFor, openAlert, tcpMon.id, true);
+  check(!!a?.suppressed, 'the alert is raised and marked suppressed', J(a && { id: a.id }));
   if (!a) throw new Error('no alert to hold; stopping');
   await sleep(3000);
   check(!hooks.some((h) => h.includes(a?.id ?? 'x') && h.includes('alert.notify')), 'nobody is told while the window lasts');
@@ -379,7 +378,7 @@ async function all() {
   check(m?.lastStatus === 'up' && m.lastDetail?.httpStatus === 200 && webSeen.some((w) => w.url === '/healthz'), 'up: 200 with the keyword', J(m && m.lastDetail));
   webState = { status: 200, body: 'service status: DEGRADED' };
   m = await checks(httpMon.id);
-  a = await openAlert(httpMon.id);
+  a = await committedNetworkAlert(waitFor, openAlert, httpMon.id);
   check(m?.lastReason === 'keyword_missing' && a?.severity === 'CRITICAL', 'the keyword gone: down and a critical alert at a threshold of one', J(m && { r: m.lastReason }));
   webState = { status: 503, body: 'service status: HEALTHY' };
   m = await checks(httpMon.id);
@@ -395,7 +394,7 @@ async function all() {
   check(m?.lastStatus === 'up' && J(m.lastDetail).includes(`core-sw-${sfx}`) && J(m.lastDetail).includes(String(0xdeadbeef)), 'up: every OID within its threshold (a Counter32 read)', J(m && m.lastDetail).slice(0, 300));
   snmpState.ifOper = 2;
   m = await checks(v2.id);
-  a = await openAlert(v2.id);
+  a = await committedNetworkAlert(waitFor, openAlert, v2.id);
   check(m?.lastStatus === 'down' && m.lastReason === 'threshold' && !!a, 'the uplink down (2): a threshold alert', J(m && { r: m.lastReason }));
   snmpState.ifOper = 1;
   const row = await prisma.networkMonitor.findUnique({ where: { id: v2.id } });
@@ -435,7 +434,7 @@ async function all() {
   r = await req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, runId: run.id, key: 'tcp_port', state: 'completed', result: { host: '192.168.50.20', port: 9100, timeoutSeconds: 2, outcome: 'refused', latencyMs: 3 } } });
   check(r.status === 200 || r.status === 201, 'the agent answers as heartbeat.ps1 does', msg(r));
   m = await waitFor(async () => { const x = await prisma.networkMonitor.findUnique({ where: { id: ag.id } }); return x?.lastCheckedAt ? x : null; });
-  a = await openAlert(ag.id);
+  a = await committedNetworkAlert(waitFor, openAlert, ag.id);
   check(m?.lastStatus === 'down' && m.lastReason === 'refused' && !!a && a.endpointId === null, 'the refused port is down and raises the same kind of alert', J(m && { s: m.lastStatus, r: m.lastReason }));
   const runAudit = await prisma.activityLog.count({ where: { action: 'ENDPOINT_DIAGNOSTIC_COMPLETED', resourceId: e.id } });
   check(runAudit === 0, 'the monitor\'s runs are not audited one by one (the monitor\'s changes are)');
@@ -475,7 +474,7 @@ async function all() {
   section('Turning off and deleting close the alert; every change is audited');
   await tcpUp(false);
   await checks(tcpMon.id, 2);
-  a = await openAlert(tcpMon.id);
+  a = await committedNetworkAlert(waitFor, openAlert, tcpMon.id);
   r = await req('PATCH', `/network-monitors/${tcpMon.id}`, { s: S.ownerA, body: { enabled: false } });
   check(r.status === 200 && a && (await prisma.monitorAlert.findUnique({ where: { id: a.id } })).state === 'RESOLVED', 'turning it off closes its alert', msg(r));
   r = await req('DELETE', `/network-monitors/${httpMon.id}`, { s: S.ownerA });

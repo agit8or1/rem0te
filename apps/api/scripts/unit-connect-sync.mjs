@@ -162,6 +162,43 @@ check(reuse?.code === 'conflict' && reuse.status === 409 && applied.length === 1
 check(await run(envl({ data: { schema: 'synthetic.widget-1', asset_id: 'w1', revision: 3, name: 'n3' } })) === 'applied' && applied.join(',') === '2,3', 'a newer revision is applied again');
 check([...db.receipts.values()].every((r) => !('data' in r)) && [...db.cursors.values()].every((r) => Object.keys(r).join() === 'revision,payload_hash'), 'receipts and cursors hold digests, never the event body');
 
+section('Catch-up when a write commits between the grant and customer reads');
+{
+  const { ConnectSyncService } = require(join(dist, 'connect', 'connect-sync.service.js'));
+  const connection = { id: 'hub', tenantId: 'owner' };
+  const grant = { id: 'grant', tenantId: 'owner', connectionId: 'hub', customerId: 'customer',
+    status: 'active', syncedRevision: 6n, outboundEvents: [T.TEST_OUT] };
+  async function replay(current) {
+    let published = 0;
+    let advanced = 0;
+    const prisma = {
+      connectTenantGrant: {
+        findMany: async () => [grant],
+        findFirst: async ({ where }) => {
+          check(['id', 'tenantId', 'connectionId', 'customerId', 'status', 'syncedRevision'].every(k => where[k] === grant[k]),
+            'the cursor recheck is scoped to the same active grant and customer');
+          return current?.status === where.status && current.syncedRevision === where.syncedRevision ? current : null;
+        },
+        updateMany: async () => { advanced++; return { count: 1 }; },
+      },
+      connectSyncCustomerRevision: { findFirst: async () => ({ revision: 7n }) },
+      connectSyncSource: { findMany: async () => [{ objectId: 'k0', customerRev: 7n }] },
+      connectSyncState: { updateMany: async () => ({ count: 1 }) },
+      $queryRawUnsafe: async sql => sql.includes('connect_event_queue') ? [{ n: 0 }] : [{ object_id: 'k0', name: 'Write' }],
+      $transaction: async fn => fn(prisma),
+    };
+    const service = {
+      prisma, outRoutes: () => [{ profile: T.TEST_PROFILE_ID, type: T.TEST_OUT }],
+      publishOne: async () => { published++; return { status: 'queued' }; },
+    };
+    await ConnectSyncService.prototype.reconcile.call(service, connection, 'catchup');
+    return [published, advanced].join(',');
+  }
+  check(await replay({ ...grant, syncedRevision: 7n }) === '0,0', 'a live write already queued this revision: no second event or cursor write');
+  check(await replay({ ...grant, status: 'revoked' }) === '0,0', 'a revoked grant cannot start catch-up');
+  check(await replay(grant) === '1,1', 'a genuine gap still publishes and advances the grant');
+}
+
 section('Source');
 const src = readFileSync(join(here, '..', 'src', 'connect', 'connect-sync.service.ts'), 'utf8');
 check(/applySync\(txQuery\(tx\), 'postgres', change,/.test(src) && /prepareSync\(catalog, binding, env\)/.test(src), 'the engine uses the SDK\'s prepareSync and applySync (postgres dialect) on the host transaction');

@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.21] — 2026-12-30 · *Attest*
+
+Recheck the active Connect grant and its cursor before replaying a revision gap. If a live write already advanced the cursor, leave the event in the original outbox without a second publication. Test concurrent writes, revocation and a real gap.
+
+Wait for the network monitor alert after the sweep records its probe result. During maintenance, require suppression on the same alert within the existing wait. Test delayed writes, missing alerts and replacement alerts.
+
+Roadmap: no item moved
+
 ## [0.289.20] — 2026-12-30 · *Attest*
 
 Keep the inventory, reference data and sync tests with the vault and worker regressions. Run the complete browser tests within the 160-minute cap.
