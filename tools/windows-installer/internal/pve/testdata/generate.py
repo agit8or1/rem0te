@@ -44,7 +44,6 @@ def cmd(argv, out=None, outs=None, exit=0, err=None):
 def PV(p, *extra):
     return ["/usr/bin/pvesh", "get", p, *extra, "--output-format", "json"]
 
-
 NODES3 = [("pve1", 1, "10.0.0.11"), ("pve2", 2, "10.0.0.12"), ("pve3", 3, "10.0.0.13")]
 def cluster_status(nodes, cluster="lab", quorate=1, online=None):
     out = []

@@ -753,7 +753,10 @@ async function inventoryStateTwin(s, A, B, granted) {
  * backups, LAPS escrow per computer; monitor rules, MDM, session recording,
  * LAPS policy and auto-remediation per customer. Never another customer's.
  */
-async function refServices(where) {
+// 0.297.1 (§305): the customer-level flags (monitor rules, MDM, session recording, LAPS policy, remediation) only for a
+// reader who sees every computer of the customer; otherwise null, and customerLevel 'withheld'.
+const CUSTOMER_LEVEL = ['monitorRules', 'mdm', 'sessionRecording', 'lapsPolicy', 'remediation'];
+async function refServices(where, whole = true) {
   const eps = await prisma.endpoint.findMany({ where, select: { id: true, customerId: true, updateChannel: true, agentVersion: true, agentActions: true, linuxWorkerActions: true, patchPolicyMode: true } });
   const ids = eps.map((e) => e.id);
   const [live, assets, escrows, globalRules] = await Promise.all([
@@ -794,6 +797,10 @@ async function refServices(where) {
       lapsPolicy: !laps ? 'not_configured' : laps.enabled ? 'on' : 'off',
       remediation: { state: !rem ? 'not_configured' : rem.enabled ? 'on' : 'off', activeRules: c ? rules : 0 } });
   }
+  for (const g of out) {
+    g.customerLevel = whole ? 'shown' : 'withheld';
+    if (!whole) for (const k of CUSTOMER_LEVEL) g[k] = null;
+  }
   return out.sort((a, b) => String(a.business).localeCompare(String(b.business)));
 }
 
@@ -811,18 +818,25 @@ async function servicesRollup(s, A, B, admin, userWhere, granted) {
   await prisma.mdmConnector.create({ data: { tenantId: tenant.id, customerId: A.id, provider: 'intune', externalTenantId: '00000000-0000-0000-0000-00000000fa01', enabled: true } }).catch(() => undefined);
   const active = { status: 'ACTIVE' };
   const pick = (l) => (l ?? []).map((x) => ({ ...x, business: x.business?.id ?? null })).sort((a, b) => String(a.business).localeCompare(String(b.business)));
-  for (const [who, sess, where, q] of [
-    ['Platform Admin, every business', s.admin, active, ''],
-    ['Platform Admin, one business', s.admin, { ...active, customerId: B.id }, `?businessId=${B.id}`],
-    ['Business Owner of A', s.ownerA, { ...active, customerId: A.id }, ''],
-    ['Business User, a quarter of A', s.user, { ...active, customerId: A.id, ...userWhere }, ''],
-    ['Technician, both on the whole of A', s.techAll, { ...active, customerId: A.id }, `?businessId=${A.id}`],
+  // 0.297.1 (§305, the owner's decision of 2026-12-24): `whole` is whether the reader sees every computer of A.
+  // A site filter narrows what a whole-customer reader looks at, never what they may see: the flags stay.
+  const siteA = (await prisma.site.findFirst({ where: { customerId: A.id }, orderBy: { id: 'asc' }, select: { id: true } })).id;
+  for (const [who, sess, where, q, whole] of [
+    ['Platform Admin, every business', s.admin, active, '', true],
+    ['Platform Admin, one business', s.admin, { ...active, customerId: B.id }, `?businessId=${B.id}`, true],
+    ['Business Owner of A', s.ownerA, { ...active, customerId: A.id }, '', true],
+    ['Business Owner of A, one site', s.ownerA, { ...active, customerId: A.id, siteId: siteA }, `?siteId=${siteA}`, true],
+    ['Business User, a quarter of A', s.user, { ...active, customerId: A.id, ...userWhere }, '', false],
+    ['Technician, both on the whole of A', s.techAll, { ...active, customerId: A.id }, `?businessId=${A.id}`, true],
+    ['Technician, a third of A', s.tech, { ...active, customerId: A.id, id: { in: granted } }, `?businessId=${A.id}`, false],
   ]) {
     const r = await req('GET', `/reports/agent-coverage${q}`, { s: sess });
     const got = pick(r.data?.services?.byCustomer);
-    const want = await refServices(where);
-    check(r.status === 200 && !diff(got, want), `${who}: services by customer equal the reference (${want.length} customer${want.length === 1 ? '' : 's'})`, r.status === 200 ? diff(got, want) : msg(r));
+    const want = await refServices(where, whole);
+    check(r.status === 200 && !diff(got, want), `${who}: services by customer equal the reference (${want.length} customer${want.length === 1 ? '' : 's'}; customer-level flags ${whole ? 'shown' : 'withheld'})`, r.status === 200 ? diff(got, want) : msg(r));
     if (sess !== s.admin) check(got.every((x) => x.business === A.id), `${who}: only A appears`, J(got.map((x) => x.business)));
+    check(r.status === 200 && !!r.data?.services?.definitions?.withheld === !whole && got.every((x) => x.customerLevel === (whole ? 'shown' : 'withheld') && CUSTOMER_LEVEL.every((k) => (x[k] === null) === !whole)),
+      `${who}: ${whole ? 'every customer-level flag shown, no withheld note' : 'every customer-level flag null (never off or zero) with the withheld note; the per-device counts are their own computers\''}`, J({ def: r.data?.services?.definitions?.withheld ?? null, rows: got.map((x) => [x.customerLevel, x.lapsPolicy, x.mdm]) }));
   }
   const r = await req('GET', '/reports/agent-coverage', { s: s.admin });
   const a = r.data?.services?.byCustomer?.find((x) => x.business?.id === A.id);

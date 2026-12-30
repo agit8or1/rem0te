@@ -13,7 +13,7 @@ import { IntegrationJobsService } from './jobs.service';
 import { ActionProposalsService } from './action-proposals.service';
 import { loadTrust } from './peers';
 import { PrismaService } from '../prisma/prisma.service';
-import { KINDS, activePause } from '../containment/pause';
+import { pausedKindsByCustomer } from '../containment/pause';
 import { AlertEventsService } from '../monitoring/alert-events.service';
 import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval } from '../common/decorators/route-controls.decorator';
 import { inventoryFeatureActive } from './inventory-peer-gate';
@@ -63,12 +63,10 @@ export class IntegrationController {
       select: { externalOrgId: true, customerId: true },
     });
     const names = new Map((await this.prisma.customer.findMany({ where: { id: { in: maps.map((m) => m.customerId) } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]));
-    const organizations = [];
-    for (const m of maps) {
-      const paused = [];
-      for (const k of KINDS) if (await activePause(this.prisma, k, m.customerId)) paused.push(k);
-      organizations.push({ organization_id: m.externalOrgId, business_id: m.customerId, business_name: names.get(m.customerId) ?? '', paused });
-    }
+    // 0.298.1 (perf.capabilities-pause-batch): every mapped business's paused kinds in one read (the same answer,
+    // in KINDS order, as activePause per kind); until 0.298.1 five sequential reads per organization.
+    const pausedBy = await pausedKindsByCustomer(this.prisma, maps.map((m) => m.customerId));
+    const organizations = maps.map((m) => ({ organization_id: m.externalOrgId, business_id: m.customerId, business_name: names.get(m.customerId) ?? '', paused: pausedBy.get(m.customerId) ?? [] }));
     // 0.293 (§300): P25 (actions_r8_v1) only when this server's switch names it AND this peer's signed capabilities list it.
     const offer = await this.proposals.offer(peer);
     return {

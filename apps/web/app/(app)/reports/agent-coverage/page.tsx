@@ -34,10 +34,14 @@ interface Data {
 interface ServicesRow {
   business: Ref | null; computers: number; agent: { signed: number; standard: number; none: number }; signedActions: number;
   patch: { covered: number; excluded: number }; backupsLinked: number; lapsEscrowed: number;
-  monitorRules: { customer: number; global: number }; mdm: { connectors: number; mobileDevices: number };
-  sessionRecording: { mode: string; source: 'customer' | 'default' }; lapsPolicy: 'on' | 'off' | 'not_configured';
-  remediation: { state: 'on' | 'off' | 'not_configured'; activeRules: number };
+  // 0.297.1 (§305): the customer-level flags are null, and customerLevel 'withheld', for a reader who does not see every device of the customer.
+  customerLevel: 'shown' | 'withheld';
+  monitorRules: { customer: number; global: number } | null; mdm: { connectors: number; mobileDevices: number } | null;
+  sessionRecording: { mode: string; source: 'customer' | 'default' } | null; lapsPolicy: 'on' | 'off' | 'not_configured' | null;
+  remediation: { state: 'on' | 'off' | 'not_configured'; activeRules: number } | null;
 }
+/** A customer-level flag the server withheld (§305): said in words, never drawn as off or zero. */
+const NOT_SHOWN = 'Not shown';
 const SETTING: Record<string, string> = { on: 'On', off: 'Off', not_configured: 'Not configured' };
 const KEYS: (keyof ReportFilters)[] = ['businessId', 'siteId', 'silentDays'];
 const AGENT: Record<string, string> = { signed: 'Signed agent', standard: 'Standard agent', none: 'No agent report' };
@@ -104,10 +108,11 @@ export default function AgentCoveragePage() {
                   <Table head={['Customer', 'Devices', 'Agent (signed · standard · none)', 'Signed actions', 'Patch policy (covered · excluded)', 'Backup linked', 'LAPS (policy · escrowed)', 'Monitor rules (own · global)', 'MDM (connectors · devices)', 'Session recording', 'Auto-remediation']} empty="No customers."
                     rows={data.services.byCustomer.map((r) => [
                       r.business?.name ?? 'No customer', r.computers, `${r.agent.signed} · ${r.agent.standard} · ${r.agent.none}`, r.signedActions,
-                      `${r.patch.covered} · ${r.patch.excluded}`, r.backupsLinked, `${SETTING[r.lapsPolicy]} · ${r.lapsEscrowed}`,
-                      `${r.monitorRules.customer} · ${r.monitorRules.global}`, `${r.mdm.connectors} · ${r.mdm.mobileDevices}`,
-                      `${r.sessionRecording.mode}${r.sessionRecording.source === 'default' ? ' (MSP default)' : ''}`,
-                      `${SETTING[r.remediation.state]}${r.remediation.activeRules ? ` · ${r.remediation.activeRules} rules` : ''}`,
+                      `${r.patch.covered} · ${r.patch.excluded}`, r.backupsLinked, `${r.lapsPolicy ? SETTING[r.lapsPolicy] : NOT_SHOWN} · ${r.lapsEscrowed}`,
+                      r.monitorRules ? `${r.monitorRules.customer} · ${r.monitorRules.global}` : NOT_SHOWN,
+                      r.mdm ? `${r.mdm.connectors} · ${r.mdm.mobileDevices}` : NOT_SHOWN,
+                      r.sessionRecording ? `${r.sessionRecording.mode}${r.sessionRecording.source === 'default' ? ' (MSP default)' : ''}` : NOT_SHOWN,
+                      r.remediation ? `${SETTING[r.remediation.state]}${r.remediation.activeRules ? ` · ${r.remediation.activeRules} rules` : ''}` : NOT_SHOWN,
                     ])} />
                   <Definition>
                     {Object.entries(data.services.definitions).filter(([k]) => k !== 'unknown').map(([k, v]) => <p key={k}>{v}</p>)}

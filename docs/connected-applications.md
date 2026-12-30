@@ -414,7 +414,11 @@ emergency. Engaged:
   (Revoke and Pause stay).
 
 **Release the kill switch** lets traffic flow again; the queue is sent from
-where it stopped. Both ask first and are recorded in the audit log
+where it stopped. From 0.297 releasing also asks you to confirm it is you
+(**Settings → Confirm it is you → Releasing the Agit8or Connect kill
+switch**, `connect.killswitch.release`, on by default; a Platform Admin may
+turn it off, which itself asks). Engaging never asks for that: stopping
+traffic is always safe. Both ask first and are recorded in the audit log
 (`CONNECT_KILL_SWITCH`, who and when; the reason you type is kept on the
 switch, not in the log). The switch belongs to one organisation (operator
 tenant): it never stops another's connections. Discovery and the health

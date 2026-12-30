@@ -17,6 +17,7 @@ import {
   daysLeft, supportInfo, warrantyGap, warrantyState, WARRANTY_GAP_LABEL, WARRANTY_GAPS, WARRANTY_SOURCE_LABEL, WARRANTY_STATE_LABEL, type WarrantyGapReason, type WarrantyState,
 } from '../warranty/vendors';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
+import { SERVICES_WITHHELD, seesWholeCustomer, visibleServicesRow } from './services-visibility';
 import { inventoriesOf, withBusinessAndSite, withDevice } from '../common/related';
 import {
   agentCoverageFigures, servicesRollup, type AgentListKey, healthCounts, healthDrillIds, healthFacts, offlineAlertsByDevice, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
@@ -498,7 +499,7 @@ export class ReportsService {
     // 0.179 (perf.reports-large): one statement for every figure and list.
     const { groups, versions: vgroups, lists: keyLists } = await agentCoverageFigures(this.prisma, ids, now, silentBefore);
     // 0.286 (§293, rep.services-rollup): what each customer's visible computers are covered by.
-    const services = await this.servicesView(ids, now);
+    const services = await this.servicesView(actor, ids, now);
     const named = await withBusinessAndSite(this.prisma, groups);
     type G = (typeof named)[number];
     const summarise = (l: G[]) => {
@@ -580,8 +581,11 @@ export class ReportsService {
    * (fleet-sql.ts servicesRollup), over the same visible ids as the rest of
    * the report, with the session recording mode a customer inherits resolved
    * from the MSP default. Counts and settings only: no price, no eligibility.
+   * 0.297.1 (§305): a customer's customer-level flags only to a reader who
+   * sees every computer of it (services-visibility.ts); anyone else gets the
+   * counts of their own computers and `customerLevel: 'withheld'`.
    */
-  private async servicesView(ids: string[], now: Date) {
+  private async servicesView(actor: ActorContext, ids: string[], now: Date) {
     const rows = await servicesRollup(this.prisma, ids, now);
     const custIds = rows.map((r) => r.customerId).filter((x): x is string => !!x);
     const [names, platform] = await Promise.all([
@@ -590,6 +594,15 @@ export class ReportsService {
     ]);
     const byId = new Map(names.map((c) => [c.id, c]));
     const recDefault = platform?.sessionRecordingMode ?? 'off';
+    const deps = { canViewComputers: this.acl.can(actor, CAP.COMPUTERS_VIEW), isBusinessOwner: this.acl.isBusinessOwner(actor) };
+    const byCustomer = rows.map((r) => visibleServicesRow({
+      business: r.customerId ? byId.get(r.customerId) ?? { id: r.customerId, name: r.customerId } : null,
+      computers: r.computers, agent: r.agent, signedActions: r.signedActions, patch: r.patch, backupsLinked: r.backupsLinked, lapsEscrowed: r.lapsEscrowed,
+      monitorRules: r.monitorRules, mdm: r.mdm,
+      sessionRecording: { mode: r.sessionRecordingMode ?? recDefault, source: r.sessionRecordingMode ? 'customer' as const : 'default' as const },
+      lapsPolicy: r.lapsPolicy === null ? 'not_configured' as const : r.lapsPolicy ? 'on' as const : 'off' as const,
+      remediation: { state: r.remediation.enabled === null ? 'not_configured' as const : r.remediation.enabled ? 'on' as const : 'off' as const, activeRules: r.remediation.activeRules },
+    }, seesWholeCustomer(actor, r.customerId, deps))).sort((a, b) => (a.business?.name ?? '\uffff').localeCompare(b.business?.name ?? '\uffff'));
     return {
       definitions: {
         signedActions: 'Computers whose signed agent (or Linux management worker) advertises at least one approved catalog action. An action still needs its approvals every time.',
@@ -599,15 +612,10 @@ export class ReportsService {
         monitorRules: 'Enabled monitor rules set for this customer, and enabled global rules that reach every customer.',
         sessionRecording: 'The customer\'s own recording mode, or the MSP default it inherits.',
         unknown: 'A setting with no row is "not configured". Nothing here is a price, an eligibility decision or a figure for an invoice.',
+        // Said only when a row is withheld: nothing is drawn that does not apply.
+        ...(byCustomer.some((r) => r.customerLevel === 'withheld') ? { withheld: SERVICES_WITHHELD } : {}),
       },
-      byCustomer: rows.map((r) => ({
-        business: r.customerId ? byId.get(r.customerId) ?? { id: r.customerId, name: r.customerId } : null,
-        computers: r.computers, agent: r.agent, signedActions: r.signedActions, patch: r.patch, backupsLinked: r.backupsLinked, lapsEscrowed: r.lapsEscrowed,
-        monitorRules: r.monitorRules, mdm: r.mdm,
-        sessionRecording: { mode: r.sessionRecordingMode ?? recDefault, source: r.sessionRecordingMode ? 'customer' as const : 'default' as const },
-        lapsPolicy: r.lapsPolicy === null ? 'not_configured' as const : r.lapsPolicy ? 'on' as const : 'off' as const,
-        remediation: { state: r.remediation.enabled === null ? 'not_configured' as const : r.remediation.enabled ? 'on' as const : 'off' as const, activeRules: r.remediation.activeRules },
-      })).sort((a, b) => (a.business?.name ?? '\uffff').localeCompare(b.business?.name ?? '\uffff')),
+      byCustomer,
     };
   }
 

@@ -54,9 +54,17 @@ readings where they were taken. Then:
 - every complete hour they land in is rolled up again at once, so the 7-, 30- and 90-day views count them.
 
 A body the server does not understand is not acknowledged and writes nothing; the agent keeps it. Agents from
-before 0.288, and the Linux and macOS agents, send nothing extra and still leave a gap while offline
-(`agent.offline-metric-buffer-posix`). The buffering agent is an agent release and is not published until the
-owner says so; until then no device buffers.
+before 0.288 send nothing extra and still leave a gap while offline. The buffering agent is an agent release and
+is not published until the owner says so; until then no device buffers.
+
+**Linux and macOS (0.298).** The standard Linux and macOS agents keep the same buffer in their own state
+directory (`/var/lib/rem0te-agent/metric-buffer`, `/Library/Rem0te/rotation/metric-buffer`; mode 600, the
+directory 700 and theirs, or nothing is kept): the same 480, 120 a heartbeat, one a minute and the same server
+rules. They read nothing new from the server's answer: a heartbeat the server took (200, with this computer's
+secret) clears the readings it carried, so a batch the server could not store is lost rather than resent. A
+damaged or linked buffer file is set aside as `.bad`. Uninstalling removes the directory. The agent is
+embedded in the installer, so a computer gets it only when it is installed again from a server running 0.298
+or later; installed agents keep the script they have.
 
 ## Reading the charts
 

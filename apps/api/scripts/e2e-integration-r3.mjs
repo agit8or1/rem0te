@@ -59,6 +59,7 @@ const dist = path.join(here, '..', 'dist');
 const C = require(path.join(dist, 'integration/crypto.js'));
 const K = require(path.join(dist, 'integration/contract.js'));
 const R3 = require(path.join(dist, 'integration/revision3.js'));
+const PZ = require(path.join(dist, 'containment/pause.js'));
 
 const DB = process.env.DATABASE_URL ?? '';
 const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
@@ -250,6 +251,26 @@ async function all() {
     check(keys.length > 10 && !keys.includes('dns_lookup') && !keys.includes('tcp_port') && r.body.diagnostics.every((d) => J(d.device_classes) === '["windows"]'), 'diagnostics: read-only catalog keys with no parameters, Windows only (dns_lookup and tcp_port are not offered)', keys.join(','));
     // 0.280 (§287): only what the Request path accepts is advertised; update install (not direct) is not.
     check(J(r.body.features?.actions) === J(['windows.service.start@1']), 'features.actions is exactly windows.service.start@1: windows.update.install@1 is not advertised', J(r.body.features?.actions));
+  }
+  {
+    // 0.298.1 (perf.capabilities-pause-batch): organizations[].paused comes from one read for every mapped business;
+    // each list equals activePause asked kind by kind, in KINDS order (a cleared pause and the other business's apart).
+    const made = await Promise.all([
+      prisma.containmentPause.create({ data: { scope: 'BUSINESS', customerId: A.id, kinds: ['updates', 'actions'], reason: `${TAG} caps`, setById: techA.id, setBy: 'msp' } }),
+      prisma.containmentPause.create({ data: { scope: 'BUSINESS', customerId: A.id, kinds: ['notifications'], reason: `${TAG} caps`, setById: techA.id, setBy: 'customer' } }),
+      prisma.containmentPause.create({ data: { scope: 'BUSINESS', customerId: B.id, kinds: ['remote'], reason: `${TAG} caps`, setById: techB.id, setBy: 'msp', clearedAt: new Date() } }),
+    ]);
+    try {
+      const r = await call('GET', '/api/integration/v1/capabilities');
+      const ref = async (id) => { const l = []; for (const k of PZ.KINDS) if (await PZ.activePause(prisma, k, id)) l.push(k); return l; };
+      const orgs = r.body?.organizations ?? [];
+      const a = orgs.find((o) => o.business_id === A.id), b = orgs.find((o) => o.business_id === B.id);
+      check(r.status === 200 && J(a?.paused) === J(await ref(A.id)) && J(a?.paused) === J(['actions', 'updates', 'notifications']) && J(b?.paused) === J(await ref(B.id)) && J(b?.paused) === J([])
+        && (await Promise.all(orgs.map(async (o) => J(o.paused) === J(await ref(o.business_id))))).every(Boolean),
+      'organizations[].paused: every mapped business\'s kinds, as activePause gives them kind by kind, in KINDS order (one read since 0.298.1)', J(orgs.map((o) => [o.organization_id, o.paused])));
+    } finally {
+      await prisma.containmentPause.deleteMany({ where: { id: { in: made.map((x) => x.id) } } });
+    }
   }
 
   // ── P2/P3 ─────────────────────────────────────────────────────────────────

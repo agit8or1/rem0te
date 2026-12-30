@@ -1,6 +1,6 @@
 {
   "name": "reboot-remote",
-  "version": "0.296.10",
+  "version": "0.298.9",
   "private": true,
   "packageManager": "pnpm@11.27.0",
   "engines": {
