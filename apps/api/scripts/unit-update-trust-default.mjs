@@ -15,7 +15,7 @@
  *   cd apps/api && npx nest build && node scripts/unit-update-trust-default.mjs
  */
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +64,43 @@ const prev = process.env.UPDATE_REPO_DIR;
 const configured = (on) => { process.env.UPDATE_REPO_DIR = on ? dir : ''; };
 
 try {
+  {
+    configured(true);
+    const { svc } = fakes();
+    const root = join(realpathSync(dir), 'targets');
+    const sibling = join(dir, 'targets-old');
+    mkdirSync(join(root, 'windows'), { recursive: true });
+    mkdirSync(sibling);
+    writeFileSync(join(root, 'windows', 'agent.exe'), 'fixture');
+    writeFileSync(join(sibling, 'agent.exe'), 'outside');
+    const download = svc.targetDownload(['windows', 'agent.exe']);
+    check('public downloads use a fixed root and a relative canonical name',
+      download.root === root && download.name === join('windows', 'agent.exe'));
+    check('internal artifact reads retain the absolute path',
+      svc.targetPath(['windows', 'agent.exe']) === join(root, 'windows', 'agent.exe'));
+    const refused = (segments) => {
+      try { svc.targetDownload(segments); } catch (e) { return e.getStatus?.() === 404; }
+      return false;
+    };
+    check('reject missing, non-file, malformed and over-depth targets',
+      [[], ['windows'], ['missing'], ['..', 'agent.exe'], ['windows/agent.exe'],
+        ['windows', 'agent.exe%00'], Array(6).fill('a')].every(refused));
+    // The Windows runner may not grant symbolic link privileges.
+    if (process.platform !== 'win32') {
+      symlinkSync(join(root, 'windows', 'agent.exe'), join(root, 'alias'));
+      check('an internal alias resolves to the same canonical relative name',
+        svc.targetDownload(['alias']).name === download.name);
+      symlinkSync(join(sibling, 'agent.exe'), join(root, 'outside'));
+      check('a sibling sharing the targets prefix is outside', refused(['outside']));
+      writeFileSync(join(root, '.hidden'), 'private fixture');
+      symlinkSync(join(root, '.hidden'), join(root, 'hidden'));
+      check('an alias cannot expose a name outside the allowed alphabet', refused(['hidden']));
+      renameSync(root, join(dir, 'saved-targets'));
+      symlinkSync(sibling, root, 'dir');
+      check('redirecting the targets directory itself is refused', refused(['agent.exe']));
+    }
+  }
+
   console.log('\nA chosen signed_only is kept');
   {
     configured(true);

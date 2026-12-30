@@ -24,7 +24,7 @@
  *
  *   cd apps/api && npx nest build && node scripts/unit-third-party-signed-policy.mjs
  */
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +36,9 @@ import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const dist = join(here, '..', 'dist');
+const { withPinStaging } = require(join(dist, 'approval-signer', 'pin-staging.js'));
+const { SignerStore } = require(join(dist, 'approval-signer', 'store.js'));
+const { readRelayFile } = require(join(dist, 'third-party-patching', 'relay-file.js'));
 const { startSigner } = require(join(dist, 'approval-signer', 'server.js'));
 const TUF = require(join(dist, 'approval-signer', 'tuf.js'));
 const DOC = require(join(dist, 'actions', 'third-party-policy-doc.js'));
@@ -101,6 +104,62 @@ const F1 = feedDoc(), F2 = feedDoc({ sequence: 2 }), F3 = feedDoc({ sequence: 3 
 
 // ── the signer ──────────────────────────────────────────────────────────────
 const dir = mkdtempSync(join(tmpdir(), 'rem0te-tp-signer-'));
+// Local file boundaries for root pins and outbound relay data.
+{
+  const scratch = mkdtempSync(join(dir, 'store-'));
+  const store = new SignerStore(scratch);
+  const trust = join(scratch, 'update-trust');
+  const one = Buffer.from('first'), two = Buffer.from('next');
+  const refused = (fn) => { try { fn(); return false; } catch { return true; } };
+  check('first pin is complete and private', store.pinRoot(one, false) && store.pinnedRoot()?.equals(one)
+    && (process.platform === 'win32' || (statSync(join(trust, 'pinned-root.json')).mode & 0o777) === 0o600));
+  check('ordinary pin never overwrites another pin', !store.pinRoot(two, false) && store.pinnedRoot()?.equals(one));
+  const lock = join(trust, 'pin.lock');
+  const failure = new Error('publication failed');
+  let caught;
+  try {
+    withPinStaging(scratch, (path) => { writeFileSync(path, one, { flag: 'wx' }); throw failure; });
+  } catch (error) { caught = error; }
+  check('failed publication releases its lock and preserves the error', caught === failure && !readdirSync(trust).includes('pin.lock'));
+  const unexpected = join(lock, 'unexpected');
+  try {
+    withPinStaging(scratch, () => { writeFileSync(unexpected, one, { flag: 'wx' }); throw failure; });
+  } catch (error) { caught = error; }
+  check('both failures are visible and unexpected data is left for review',
+    caught instanceof AggregateError && caught.errors.length === 2 && caught.errors[0] === failure
+    && caught.errors[1] instanceof Error && readFileSync(unexpected).equals(one));
+  check('cleanup failure is the aggregate cause', caught instanceof AggregateError && caught.cause === caught.errors[1]);
+  rmSync(unexpected);
+  rmSync(lock, { recursive: true });
+  const retained = ['script-revocations', 'software-revocations', 'high-risk-content', 'script-history']
+    .map((name) => join(scratch, name, 'retained.json'));
+  for (const file of retained) writeFileSync(file, one, { flag: 'wx' });
+  mkdirSync(lock);
+  writeFileSync(join(lock, 'new-root'), one, { flag: 'wx' });
+  check('another CLI cannot replace a pin while locked', refused(() => store.pinRoot(two, true)) && store.pinnedRoot()?.equals(one));
+  check('failed acquisition preserves the competing stage', readFileSync(join(lock, 'new-root')).equals(one));
+  rmSync(lock, { recursive: true });
+  writeFileSync(join(trust, 'feed.json'), '{}', { flag: 'wx' });
+  check('explicit replacement clears the active feed', store.pinRoot(two, true) && store.pinnedRoot()?.equals(two) && !store.feedStore());
+  const saved = readdirSync(trust).find((x) => x.startsWith('pinned-root.') && x.endsWith('.replaced'));
+  check('prior pin and feed are archived together', !!saved && readFileSync(join(trust, saved)).equals(one)
+    && readFileSync(join(trust, saved.replace('pinned-root.', 'feed.')), 'utf8') === '{}');
+  check('replacement releases its own lock and preserves all write-once data',
+    !readdirSync(trust).includes('pin.lock') && retained.every((file) => readFileSync(file).equals(one)));
+  const file = join(scratch, 'target.json');
+  writeFileSync(file, one, { flag: 'wx' });
+  const target = { length: one.length, sha256: createHash('sha256').update(one).digest('hex') };
+  check('relay preserves bytes matching the declared target', readRelayFile(file, one.length, target).equals(one));
+  check('relay rejects oversized files and directories', refused(() => readRelayFile(file, 1)) && refused(() => readRelayFile(scratch, 512 * 1024)));
+  check('relay rejects wrong lengths and digests', refused(() => readRelayFile(file, 64, { ...target, length: 3 }))
+    && refused(() => readRelayFile(file, 64, { ...target, sha256: '0'.repeat(64) })));
+  if (process.platform !== 'win32') {
+    const link = join(scratch, 'alias.json');
+    symlinkSync(file, link);
+    check('relay refuses a symlink even to a valid target', refused(() => readRelayFile(link, 64, target)));
+  }
+}
+// End local file boundaries.
 const { privateKey } = generateKeyPairSync('ed25519');
 writeFileSync(join(dir, 'signer.key'), privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
 const BIZ_A = 'biz_acme_0001', BIZ_B = 'biz_birch_0001', BIZ_D = 'biz_direct_01';

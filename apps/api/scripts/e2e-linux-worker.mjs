@@ -49,7 +49,7 @@ import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -519,7 +519,8 @@ async function all() {
     section('Reinstalling RustDesk on Linux (0.315.1, §325): the signed release\'s package by its digest, two approvers, the new password stored only once confirmed');
     writeFileSync(R.sim, '');
     R.inst = path.join(R.dir, 'rustdesk-install-sim');
-    const reArgs = [...rdArgs, '-update-root', ROOT1, '-rustdesk-base', DL_BASE, '-rustdesk-install-sim', R.inst];
+    const installArgs = (marker) => [...rdArgs, '-update-root', ROOT1, '-rustdesk-base', DL_BASE, '-rustdesk-install-sim', marker];
+    const reArgs = installArgs(R.inst);
     d = await req('GET', `/endpoints/${R.id}/diagnostics`, { s: S.owen, business: acme.id });
     cred = (d.body?.data?.checks ?? d.body?.checks ?? []).find((x) => x.key === 'credential_sync');
     check(cred?.actions?.some((x) => x.id === 'reinstall_rustdesk'), 'diagnostics offers Reinstall RustDesk for a Linux computer whose worker reports it', JSON.stringify(cred?.actions));
@@ -538,7 +539,7 @@ async function all() {
     serveWrong(true);
     let rout = workerPoll(R, reArgs);
     let rre = rout.ran?.find((x) => x.jobId === a1.id);
-    check(rre?.outcome === 'failed' && rre.reason === 'download_failed' && /digest_mismatch/.test(rre.detail ?? '') && (await revealed()) === before1 && !existsSync(R.inst),
+    check(rre?.outcome === 'failed' && rre.reason === 'download_failed' && /digest_mismatch/.test(rre.detail ?? '') && (await revealed()) === before1 && !readdirSync(R.dir).includes('rustdesk-install-sim'),
       'bytes that are not the signed package are refused before anything is installed; the stored password stays', JSON.stringify(rre).slice(0, 400));
     serveWrong(false);
     const a2 = await ask();
@@ -546,7 +547,7 @@ async function all() {
     rout = workerPoll(R, reArgs);
     rre = rout.ran?.find((x) => x.jobId === a2.id);
     const appliedPw = readFileSync(R.sim, 'utf8').trim();
-    const installed = existsSync(R.inst) ? readFileSync(R.inst, 'utf8').trim() : '';
+    const installed = readFileSync(R.inst, 'utf8').trim();
     check(rre?.outcome === 'succeeded' && rre.rustdesk?.installed === '1.4.9' && rre.rustdesk.set === true && rre.rustdesk.escrow?.schema === 'rem0te-laps-escrow/1' && installed === `${DEB_SHA} 1.4.9` && !!rre.signed,
       'the worker read the signed release through the signed chain, fetched the package by its digest, installed exactly it, then set and escrowed a new password', JSON.stringify(rre).slice(0, 500));
     const after1 = await revealed();
@@ -556,12 +557,14 @@ async function all() {
     const ra = await prisma.activityLog.findFirst({ where: { resourceId: R.id, action: 'ENDPOINT_CREDENTIAL_ROTATED', metadata: { path: ['jobId'], equals: a2.id } } });
     check(ra?.metadata?.reinstalled === '1.4.9' && ra.metadata.source === 'linux_worker', 'audited ENDPOINT_CREDENTIAL_ROTATED with the reinstalled version', JSON.stringify(ra?.metadata));
     // The package manager fails: uncertain, no password drawn, the stored one stays.
-    writeFileSync(R.inst, 'fail');
+    const failureMarker = path.join(R.dir, 'rustdesk-install-failure');
+    writeFileSync(failureMarker, 'fail', { flag: 'wx', mode: 0o600 });
     const a3 = await ask();
     await approve(a3.id, pk.olivia); await approve(a3.id, pk.priya);
-    rout = workerPoll(R, reArgs);
+    rout = workerPoll(R, installArgs(failureMarker));
     rre = rout.ran?.find((x) => x.jobId === a3.id);
     check(rre?.outcome === 'uncertain' && rre.reason === 'install_failed' && !rre.rustdesk?.escrow && (await revealed()) === after1, 'an install that fails is uncertain; no password was set and the stored one stays', JSON.stringify(rre).slice(0, 300));
+    check(readFileSync(R.inst, 'utf8').trim() === installed, 'the failure fixture preserves the successful installation record');
     workerPoll(A); // its worker reports every Linux action again (the stale-build poll above reported one)
     const ah = await req('POST', `/endpoints/${A.id}/linux-rustdesk-reinstall`, { s: S.owenF, business: acme.id });
     check(ah.status === 400 && code(ah) === 'NO_RUSTDESK', 'a headless computer has no RustDesk to reinstall', msg(ah));
