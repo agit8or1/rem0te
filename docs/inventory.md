@@ -210,8 +210,9 @@ answers with "Event logs are Windows-only" so the request closes rather than
 expiring. Credential rotation, reinstall, RustDesk client updates, monitor
 queries (services, events), diagnostics and approved actions are ignored; the
 console refuses to stage rotation, reinstall and event-log queries for a Linux
-device (`LINUX_AGENT_READ_ONLY`; from 0.309 a rotation goes to its
-management worker as an approved plan instead, when it has one), and a
+device (`LINUX_AGENT_READ_ONLY`; from 0.309 a rotation, and from 0.315.1 a
+RustDesk reinstall from the signed release, go to its management worker as an
+approved plan instead, when it has one), and a
 one-click client update skips it.
 Everything it sends is reduced on the device to
 printable ASCII without `"` or `\`, host names to `A-Za-z0-9._-`, and the

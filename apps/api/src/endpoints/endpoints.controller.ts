@@ -275,6 +275,22 @@ export class EndpointsController {
   }
 
   /**
+   * 0.315.1 (ra.linux-reinstall, §325): Reinstall RustDesk on a Linux
+   * computer whose management worker reports it. A linux.rustdesk.reinstall@1
+   * plan from the signed release, never direct: two approvers on the signer.
+   * Like rotate-credential, the plan is made through ActionsService's hook
+   * into local-admin/, which the route analysis does not follow, so the class
+   * declarations (endpoint scope, no step-up of its own) stand.
+   */
+  @Post(':id/linux-rustdesk-reinstall')
+  @RequireCapability(CAP.COMPUTERS_EDIT)
+  @HttpCode(HttpStatus.OK)
+  @RateLimit(10)
+  async reinstallLinuxRustdesk(@Actor() actor: ActorContext, @Param('id') id: string) {
+    return { success: true, data: await this.svc.reinstallLinuxRustdesk(actor, id) };
+  }
+
+  /**
    * What releasing a computer's permanent password needs, wherever it is
    * released: a session that satisfied MFA if this person has MFA, and a
    * fresh step-up (credential.reveal).

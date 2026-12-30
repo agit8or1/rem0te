@@ -107,6 +107,22 @@ export class SignerClient {
     return this.call<{ jobId?: string; digest?: string; status?: string; direct?: boolean; approvalUrl?: string; error?: string; message?: string }>('POST', `/internal/v1/linux-schedules/${id}/plans`, body);
   }
 
+  // ── Curated third-party update policies (0.317, §328) ─────────────────────
+  // Propose, mirror, revoke one-way, and ask for a ring plan under one: the
+  // signer signs it only inside the document and the curated version feed it
+  // verified itself. Relaying the update repository's files to the signer
+  // makes nothing verify; the signer checks them from its own pinned root.
+  submitThirdPartyPolicy(policy: unknown) { return this.call<{ policyId?: string; digest?: string; status?: string; direct?: boolean; approvalUrl?: string; error?: string; message?: string }>('POST', '/internal/v1/third-party-policies', { policy }); }
+  thirdPartyPolicyStatus(id: string) {
+    return this.call<{ status?: string; digest?: string; direct?: boolean; approvalUrl?: string; signedPlans?: number; revokedAt?: string | null; refusals?: { at: string; jobId: string; code: string; message: string }[]; error?: string }>('GET', `/internal/v1/third-party-policies/${id}`);
+  }
+  revokeThirdPartyPolicy(id: string, reason: string) { return this.call<{ status?: string; revokedAt?: string; error?: string }>('POST', `/internal/v1/third-party-policies/${id}/revoke`, { reason }); }
+  submitUnderThirdParty(id: string, body: { plan: unknown; policyDigest: string }) {
+    return this.call<{ jobId?: string; digest?: string; status?: string; direct?: boolean; approvalUrl?: string; error?: string; message?: string }>('POST', `/internal/v1/third-party-policies/${id}/plans`, body);
+  }
+  relayCuratedFeed(relay: { roots: string[]; timestamp: string; snapshot: string; targets: string; feed: string | null }) { return this.call<CuratedFeedView & { error?: string; message?: string }>('POST', '/internal/v1/curated-feed', relay); }
+  curatedFeed() { return this.call<CuratedFeedView & { error?: string }>('GET', '/internal/v1/curated-feed'); }
+
   // ── The script allowlist (v0.34) ──────────────────────────────────────────
   // The portal proposes an entry (the content and what the library says about
   // it) and may revoke one. It cannot approve or edit one: approvers add it
@@ -157,4 +173,17 @@ export interface SignerScriptListing {
   id: string; status: string; direct: boolean; contentSha256: string; definitionSha256: string;
   scriptId: string; versionId: string; name: string; version: number; businessId: string | null; businessName: string | null; risk: string;
   reviewedBy: string; proposedBy: string; reviewAttested: boolean; createdAt: string; revokedAt: string | null; revokedBy: string | null;
+}
+
+/** 0.317 (§328): what the approval signer holds of the curated version feed (its own verification, read only). */
+export interface CuratedFeedView {
+  pinnedRoot?: boolean;
+  pinnedSha256?: string | null;
+  versions?: { root: number; timestamp: number; snapshot: number; targets: number } | null;
+  feed?: {
+    sequence: number; issuedAt: string; expiresAt: string; catalogVersion: string; sha256: string; acceptedAt: string; verifiedAt: string;
+    timestampExpires: string; targetsExpires: string; usable: boolean;
+    apps: { id: string; wingetId: string; version: string; firstSeenAt: string | null; architectures: string[] }[];
+  } | null;
+  lastRefusal?: { at: string; code: string; message: string } | null;
 }

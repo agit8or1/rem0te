@@ -435,7 +435,7 @@
           "tests": [
             "apps/api/scripts/e2e-linux-worker.mjs"
           ],
-          "note": "0.309.0 (Grapnel, §313, the owner's decision of 2026-12-28): Rotate credential on a Linux computer whose management worker checked in is the signed linux.rustdesk.rotate@1 plan (high risk, the customer's approval policy). The worker draws the password (crypto/rand), seals it to the local administrator escrow key bound to the job, device and label, keeps the ciphertext before anything changes and runs exactly rustdesk --password (/usr/bin/rustdesk, linuxpkg's one exec site); the portal opens it, checks the commitment and stores it as the computer's credential only for a succeeded run. Without a worker the read-only refusal stands. Substantial, not complete: reinstalling RustDesk on Linux from the console is not built (ra.linux-reinstall). Simulated only (linuxrustdesk_test.go, sysops_test.go, e2e-linux-worker.mjs with a stand-in RustDesk); no real Linux computer."
+          "note": "0.309.0 (Grapnel, §313, the owner's decision of 2026-12-28): Rotate credential on a Linux computer whose management worker checked in is the signed linux.rustdesk.rotate@1 plan (high risk, the customer's approval policy). The worker draws the password (crypto/rand), seals it to the local administrator escrow key bound to the job, device and label, keeps the ciphertext before anything changes and runs exactly rustdesk --password (/usr/bin/rustdesk, linuxpkg's one exec site); the portal opens it, checks the commitment and stores it as the computer's credential only for a succeeded run. Without a worker the read-only refusal stands. Substantial, not complete: from 0.315.1 a reinstall from the console is built (ra.linux-reinstall, §325), but a RustDesk client update on Linux is not. Simulated only (linuxrustdesk_test.go, sysops_test.go, e2e-linux-worker.mjs with a stand-in RustDesk); no real Linux computer."
         },
         "macos": {
           "scope": "future",
@@ -452,13 +452,16 @@
       "area": "remote-access",
       "title": "Reinstall RustDesk on a Linux computer from the console",
       "docs": "docs/readiness.md",
+      "release": "0.315",
       "platforms": {
         "linux": {
-          "scope": "future",
-          "scopeReason": "Found in 0.309.0: the sh agent acts on nothing (§24) and the Linux worker has no RustDesk install path; a reinstall needs its own signed worker action (a package or binary from the signed release) and the owner's decision.",
-          "implementation": "not_started",
-          "testing": "none",
-          "readiness": "none"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-worker.mjs"
+          ],
+          "note": "0.315.1 (Arbor, §325, the owner's decision of 2026-12-28): Reinstall RustDesk (Diagnostics) on a Linux computer whose management worker reports it is the signed linux.rustdesk.reinstall@1 plan: high risk, two approvers always (neverDirect), one computer, never offered to ClientSt0r. Its parameters are the RustDesk version and package digests the published signed posix/rustdesk.txt names (§207) and the escrow key; never a URL. The worker reads posix/rustdesk.txt again through the signed update chain (refused under a signed pause) and refuses a plan that differs, downloads only that version's .deb for its architecture from the fixed location the verified installer uses, keeps it only with the signed SHA-256, installs it with linuxpkg's fixed APT argv (simulation first, --no-remove, then the package database), and only then draws, escrows and sets a new password as linux.rustdesk.rotate does; the portal stores it only for a succeeded run, so the previous password stays until the device confirms. Built for every computer Rem0te installs RustDesk on (the signed release names .deb packages only; a computer without APT is refused). Simulated only (linuxrustdeskreinstall_test.go, rustdeskpkg_test.go, rustdeskdeb_test.go, e2e-linux-worker.mjs with a loopback stand-in for the download and the package manager); no real Linux computer."
         }
       }
     },
@@ -934,10 +937,27 @@
       "area": "monitoring",
       "title": "Event log collection: forward whole Windows event logs to the server for search and retention",
       "docs": "docs/event-log-search.md",
+      "release": "0.316.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-event-log-collection.mjs",
+        "apps/api/scripts/e2e-event-log-collection.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Found building mon.event-log-search (0.265). The agent sends only what an event monitor matched and what a technician fetched, so central search covers those. A collection pipeline (a per-customer policy of which logs and levels to forward, agent-side batching under a bandwidth cap, server-side storage with its own retention and size limits, and redaction of the Security log) is not built. Built in 0.316 (§327) to the owner's decision of 2026-12-28: a per-customer opt-in, off by default (EventCollectionPolicy, migration 0360); a policy of logs and levels (the Security log only when named); the heartbeat hands an authenticated ACTIVE Windows device its logs, levels, byte cap and cursors; the heartbeat.ps1 block (event-log-collection/agent-block.ts) reads with Get-WinEvent only, oldest first after the server's cursor (24 hours the first time), stops at 500 events, the policy's cap (16-512 KB) or 20 seconds, redacts Security text with Protect-Rem0teEventText and posts once with the device secret to POST /enrollment/event-collect; the server keeps only the policy's logs and levels (refusals counted), redacts Security text again (redact.ts: one rule table for both sides, as none existed on the monitor or fetch paths), stores each record once (CollectedEvent), keeps 30 days and under the customer's cap (EVENT_COLLECT_CUSTOMER_MAX_MB, 512 MiB default), oldest dropped first and counted; the hourly sweep deletes only CollectedEvent rows. GET/PUT /event-logs/collection: reading needs computers:event_logs, changing also the monitoring configuration reach and a person, audited in the same transaction (EVENT_COLLECTION_ENABLED/_DISABLED/_POLICY_CHANGED). The central search reads collected events for the same device ids (§268's scope), labelled Collected, Monitor match or Fetch. Tested by unit-event-log-collection.mjs (CI; with pwsh: the installers parse, the device's redaction equals the server's byte for byte, and the block run against stub Get-WinEvent/Invoke-RestMethod), e2e-event-log-collection.mjs (run-e2e.sh: scratch API and database, permissions, audit rows, heartbeat instruction, device secret, policy filtering, server-side redaction, search scope, the size cap and the retention sweep) and e2e-ui.mjs eventLogSearchUi (the card, axe). Simulated only: no real Windows computer has forwarded a log, so readiness none. Not done: IPv6 addresses outside the named Security fields are not redacted; changing the policy asks no step-up (a confirm key is an owner decision); the monitor and fetch paths still store Security text unredacted (mon.event-log-redaction-monitor-fetch)."
+    },
+    {
+      "id": "mon.event-log-redaction-monitor-fetch",
+      "area": "monitoring",
+      "title": "Event logs: redact Security log text on the event-monitor and fetch paths too",
+      "docs": "docs/event-log-search.md",
+      "release": "0.316.0",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building mon.event-log-search (0.265). The agent sends only what an event monitor matched and what a technician fetched, so central search covers those. A collection pipeline (a per-customer policy of which logs and levels to forward, agent-side batching under a bandwidth cap, server-side storage with its own retention and size limits, and redaction of the Security log) is not built."
+      "note": "Found building mon.event-log-collection (0.316, §327): the event monitor's samples (MonitorEventFingerprint, monitor alerts) and the Event logs tab's fetched pages (EVENT_LOG_QUERY) keep Security log text as the device sent it, only clamped; only collected events are redacted (event-log-collection/redact.ts, on the device and the server). Redacting there too changes what a technician sees on the device's tab and in alerts, so it needs the owner's decision."
     },
     {
       "id": "mon.updates",
@@ -1132,10 +1152,28 @@
       "area": "patch-management",
       "title": "Install a new package, or remove one, on Linux",
       "docs": "docs/linux-updates.md",
+      "release": "0.315",
+      "platforms": {
+        "linux": {
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-packages.mjs"
+          ],
+          "note": "0.315.0 (Arbor, §324, the owner's decision of 2026-12-28): Install or remove a package on the device's Linux package actions card is a signed linux.software.install@1 or linux.software.uninstall@1 plan: high risk, two approvers always (neverDirect), one device, never offered to ClientSt0r. The package name and edition are closed shapes on the portal, the signer (the catalog's params) and the worker; the kernel, the package manager, bootloaders, the init system and C library, Proxmox VE's platform, RustDesk and Rem0te's own are refused by name. The worker (linuxpkg/pkgchange.go) refuses a removal of an essential, required, protected or held package, an install of one already there and a removal at another edition, then simulates and refuses anything but exactly the plan (an install adds new packages only; a removal removes the one package and nothing that depends on it), runs the adapter's fixed argv through the one exec site and decides success from the package database. Substantial, not complete: APK is refused (pm.linux-new-package-install-apk), and the DNF and Zypper paths are checked for their argv only, with no transcribed simulation fixture. Simulated only (pkgchange_test.go, linuxsoftware_test.go, e2e-linux-packages.mjs over transcribed APT output); no real Linux server."
+        }
+      }
+    },
+    {
+      "id": "pm.linux-new-package-install-apk",
+      "area": "patch-management",
+      "title": "Install or remove a chosen package on Alpine (APK)",
+      "docs": "docs/linux-updates.md",
       "platforms": {
         "linux": {
           "scope": "future",
-          "scopeReason": "Found in 0.309.2: the Linux package actions install upgrades of installed packages only and refuse every removal by design (§259, checkSim); installing a package that is not there, or removing one, needs its own signed action, a catalog of allowed packages and the owner's decision.",
+          "scopeReason": "Found in 0.315.0: APK selects a version only by pinning it in /etc/apk/world, a lasting change linux.software.* does not make; it needs its own design (pin and unpin) and the owner's decision.",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none"
@@ -1298,13 +1336,14 @@
           "note": "Windows PowerShell 5.1 on Windows Server: arguments as data, timeout kills the tree, output cap, memory limit."
         },
         "linux": {
-          "implementation": "substantial",
+          "implementation": "complete",
           "testing": "automated",
           "readiness": "none",
           "tests": [
-            "apps/api/scripts/e2e-linux-worker.mjs"
+            "apps/api/scripts/e2e-linux-worker.mjs",
+            "apps/api/scripts/unit-automation-schedule.mjs"
           ],
-          "note": "0.309.1 (Grapnel, §313a, the §258 exception at the owner's decision of 2026-12-28): a POSIX sh library version (no parameters; migration 0290's CHECK) runs as linux.script.run@1 through the management worker: the same signer allowlist, two approvers who did not write it, one computer, no argument; the worker checks the signed block and the bytes' length and SHA-256, then hands them to exactly /bin/sh -s on stdin (linuxhost/shell.go, the worker's only shell) in its own folder with a fixed environment, stopped at the timeout with its process group; output capped and redacted as on Windows and stored apart. Substantial, not complete: automation and schedules do not run Linux scripts (sc.linux-automation). Simulated only (linuxscript_test.go, shell_test.go, e2e-linux-worker.mjs with /bin/sh on the test host); no real managed Linux server."
+          "note": "0.309.1 (Grapnel, §313a, the §258 exception at the owner's decision of 2026-12-28): a POSIX sh library version (no parameters; migration 0290's CHECK) runs as linux.script.run@1 through the management worker: the same signer allowlist, two approvers who did not write it, one computer, no argument; the worker checks the signed block and the bytes' length and SHA-256, then hands them to exactly /bin/sh -s on stdin (linuxhost/shell.go, the worker's only shell) in its own folder with a fixed environment, stopped at the timeout with its process group; output capped and redacted as on Windows and stored apart. Complete from 0.315.2: a standing automation schedule runs a Linux script too (sc.linux-automation, §326; one computer per schedule). Simulated only (linuxscript_test.go, shell_test.go, e2e-linux-worker.mjs with /bin/sh on the test host); no real managed Linux server."
         },
         "macos": {
           "scope": "future",
@@ -1321,10 +1360,29 @@
       "area": "scripting",
       "title": "Scheduled and automated script runs on Linux",
       "docs": "docs/script-library.md",
+      "release": "0.315",
+      "platforms": {
+        "linux": {
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/unit-automation-schedule.mjs",
+            "apps/api/scripts/e2e-linux-worker.mjs"
+          ],
+          "note": "0.315.2 (Arbor, §326, the owner's decision of 2026-12-28): an automation schedule's script task may name an approved POSIX sh version (no parameters, §313a) through the existing automation-policy path: the signed standing schedule two people approve, with its expiry, revocation and audit. Its plans are linux.script.run@1 only, for one Linux computer (a headless one by its management ID), with no argument; it is never activated in direct mode (two approvers always, never the script's contributors); the sweep asks for each run on the author's behalf through createPlan and the signer signs it under the schedule; the worker verifies each plan as any other. Remediation rules still take Windows scripts only. Substantial, not complete: a Linux schedule names exactly one computer, never several or a device group, because a linux.script.run plan names one and runs under a schedule never overlap (sc.linux-automation-multi). Simulated only (unit-automation-schedule.mjs with the signer, e2e-linux-worker.mjs: the sweep's plan run by the worker's code with /bin/sh on the test host); no real Linux server."
+        }
+      }
+    },
+    {
+      "id": "sc.linux-automation-multi",
+      "area": "scripting",
+      "title": "Scheduled Linux script runs on several computers or a device group",
+      "docs": "docs/automation.md",
       "platforms": {
         "linux": {
           "scope": "future",
-          "scopeReason": "Found in 0.309.1: automation policies and schedules name windows.script.run only, and their signer documents carry Windows script blocks; a Linux run is requested by hand. Needs the automation document and the signer's admission to name linux.script.run (an §39/§313a change for the owner).",
+          "scopeReason": "Found in 0.315.2: a linux.script.run plan names one computer and runs under one schedule never overlap, so a Linux script schedule names exactly one computer; several (or a group) needs one plan per computer per occurrence, a signer change for the owner.",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none"
@@ -9169,7 +9227,7 @@
       "area": "patch-management",
       "title": "Third-party application patching (Windows): curated apps detected, updated by signed plans, verified by inventory",
       "docs": "docs/third-party-patching.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "release": "0.264.0",
@@ -9178,17 +9236,35 @@
         "apps/api/scripts/e2e-third-party-patching.mjs",
         "apps/web/scripts/e2e-ui.mjs"
       ],
-      "note": "Found missing by an external comparison reading this roadmap (pm.software-install alone: pinned winget installs, no third-party patching). Built in 0.264 (§267, migration 0212) on the curated catalog (sw.third-party-catalog), the winget index and the curated install path, with no parallel system. Detection (software/third-party.ts assessApp): each of the twelve curated applications on a Windows device is update available, current or unknown against the winget index's newest version; unknown (no or stale inventory, a key rule over a keyless inventory, an unreadable version, no or stale index, a version the agent refuses, a rule it cannot compare) has its reason in words and is never counted current or updated; per device (Patches tab) and per customer (Patching -> Third-party updates), with possible CVEs from the third-party feed tied by the rule's name, labelled possible. Updating: SoftwareService.curatedUpdate is the curated install path at the exact newest version (manifest read and SHA-256 pinned, business entry audited via third_party, single -> requestRing -> createPlan, the agent's hash and Authenticode checks), refused first when off, excluded, deferred, current, unknown or not the index's newest (LATEST_CHANGED); now or at the next opening of the maintenance window; a customer-wide update is one plan per device (at most 25). Verification: verified only when an inventory collected after the agent's result shows the version; the agent's success alone is awaiting inventory, an older later inventory not verified. Setting per customer (ThirdPartyPatchSetting): off by default (no row), each application manual, automatic after N days or excluded, a default for the rest (include lists), ring days per patch policy ring, a maintenance window; Approve updates and the customer's catalog right, software.catalog step-up, revision-checked, audited before and after. Deferrals per customer or device, 1 to 90 days, audited. Automatic: THIRD_PARTY_SWEEP requests (never approves) a due update only in the window with an hour left, never under a blackout, never in direct mode (the signer would sign with no person, §58), as the setting's author with present reach, claimed per attempt (unique), at most three a version, none once a plan exists. Substantial, not complete: auto-approval as Windows update policies do it (the signer approving third-party plans under a document approved once) is not built (pm.third-party-signed-policy); every automatic plan waits for its approvers. Tested by unit-third-party-patching.mjs (CI), e2e-third-party-patching.mjs (run-e2e.sh: the signer and the agent's executor with a stub winget; off by default, the setting's refusals and audit, closed requests, a person's update verified only after a later inventory, an exit-0 installer that changed nothing failing, deferrals, a bulk update, the next window, the sweep after N days in signed mode once, held by a deferral, an exclusion and a blackout, nothing in direct mode) and an e2e-ui.mjs section with axe. Readiness none: nothing has run on real Windows (pm.third-party-patching-windows-validation)."
+      "note": "Found missing by an external comparison reading this roadmap (pm.software-install alone: pinned winget installs, no third-party patching). Built in 0.264 (§267, migration 0212) on the curated catalog (sw.third-party-catalog), the winget index and the curated install path, with no parallel system. Detection (software/third-party.ts assessApp): each of the twelve curated applications on a Windows device is update available, current or unknown against the winget index's newest version; unknown (no or stale inventory, a key rule over a keyless inventory, an unreadable version, no or stale index, a version the agent refuses, a rule it cannot compare) has its reason in words and is never counted current or updated; per device (Patches tab) and per customer (Patching -> Third-party updates), with possible CVEs from the third-party feed tied by the rule's name, labelled possible. Updating: SoftwareService.curatedUpdate is the curated install path at the exact newest version (manifest read and SHA-256 pinned, business entry audited via third_party, single -> requestRing -> createPlan, the agent's hash and Authenticode checks), refused first when off, excluded, deferred, current, unknown or not the index's newest (LATEST_CHANGED); now or at the next opening of the maintenance window; a customer-wide update is one plan per device (at most 25). Verification: verified only when an inventory collected after the agent's result shows the version; the agent's success alone is awaiting inventory, an older later inventory not verified. Setting per customer (ThirdPartyPatchSetting): off by default (no row), each application manual, automatic after N days or excluded, a default for the rest (include lists), ring days per patch policy ring, a maintenance window; Approve updates and the customer's catalog right, software.catalog step-up, revision-checked, audited before and after. Deferrals per customer or device, 1 to 90 days, audited. Automatic: THIRD_PARTY_SWEEP requests (never approves) a due update only in the window with an hour left, never under a blackout, never in direct mode (the signer would sign with no person, §58), as the setting's author with present reach, claimed per attempt (unique), at most three a version, none once a plan exists. Substantial, not complete: auto-approval as Windows update policies do it (the signer approving third-party plans under a document approved once) is not built (pm.third-party-signed-policy); every automatic plan waits for its approvers. Tested by unit-third-party-patching.mjs (CI), e2e-third-party-patching.mjs (run-e2e.sh: the signer and the agent's executor with a stub winget; off by default, the setting's refusals and audit, closed requests, a person's update verified only after a later inventory, an exit-0 installer that changed nothing failing, deferrals, a bulk update, the next window, the sweep after N days in signed mode once, held by a deferral, an exclusion and a blackout, nothing in direct mode) and an e2e-ui.mjs section with axe. Readiness none: nothing has run on real Windows (pm.third-party-patching-windows-validation). 0.317.1: the one missing piece named above, auto-approval under a policy approved once on the signer, is built (pm.third-party-signed-policy, §328); regraded complete. Readiness unchanged."
     },
     {
       "id": "pm.third-party-signed-policy",
       "area": "patch-management",
       "title": "Third-party update policy approved once on the approval signer, so updates are approved without per-plan approvers",
       "docs": "docs/third-party-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building pm.third-party-patching (0.264): Windows update policies are approved once on the signer, which then signs ring plans inside the document; third-party automatic requests have no such document, so each plan waits for its approvers (signed mode) and none is made in direct mode. Needs a signed rem0te-third-party-policy document (customer, curated application ids, rings, window, days) that the signer and the agent accept, and a way for the signer to hold a plan's version and hash to the curated catalog without trusting the portal's choice (for example, never older than the device's installed version)."
+      "note": "Found building pm.third-party-patching (0.264): Windows update policies are approved once on the signer, which then signs ring plans inside the document; third-party automatic requests have no such document, so each plan waits for its approvers (signed mode) and none is made in direct mode. Needs a signed rem0te-third-party-policy document (customer, curated application ids, rings, window, days) that the signer and the agent accept, and a way for the signer to hold a plan's version and hash to the curated catalog without trusting the portal's choice (for example, never older than the device's installed version). 0.317.0 (wave 5 batch R, 2026-12-29): stopped before any code. The owner decided on 2026-12-28 that a customer's curated third-party update policy may be approved once on the signer, like Windows patch policies, after which the signer signs ring plans inside it; that decision's condition, that the target version and installer hash come from the curated catalog and never from the portal's choice, cannot be met today. The curated catalog (apps/api/src/software/curated-apps.json, reviewed data compiled into the API and the signer, its signers embedded in the agent by gen-curated-publishers.mjs) carries ids, winget ids, detection rules and Authenticode signers, and no version or hash. The version a curated update installs is the newest one in the portal's copy of the winget index (WingetPackage, read by WingetIndexService from source2.msix; its schema comment says nothing in it is trusted); the installer SHA-256 is read by the portal from that version's winget-pkgs manifest (software/manifest.ts); the device's installed version is the portal's inventory. The signer has no network access and no source of its own for any of the three, so every check it made on version, hash and never-older-than-installed would be a check of what the portal said. Needed first, each a design decision for the owner: (a) a signed source of curated versions and installer hashes the signer can verify, for example a reviewed per-version pin list in curated-apps.json shipped with signed releases, or a signed curated feed in the update repository's TUF metadata; or (b) the signer reading the Microsoft-signed winget source itself (verify source2.msix's signature, read the version and manifest hash from index.db, fetch the manifest and check it against that hash), which gives the signer outbound network access it does not have; and, for never-older-than-installed, either the agent refusing a curated update older than what it finds installed at execution (a new agent check inside the existing signed-plan path) or the device's signed inventory reaching the signer. For whoever builds it: the Windows patch policy path does sign plans in direct mode (a policy proposed for a business in direct mode is active at admission with no approvals, approval-signer/server.ts, and policyQuorum(direct) holds while the business stays direct), whereas the 0.264 third-party sweep makes no automatic plan in direct mode (§58); mirroring the Windows path exactly would mean direct-mode activation of the third-party document. No code, migration or invariant section (§328 unused). Tracked as sw.curated-signed-version-source. Built in 0.317.1 after the owner chose, on 2026-12-29, a signed feed in the update repository's TUF metadata (sw.curated-signed-version-source). The policy is a signed rem0te-third-party-policy/1 document (actions/third-party-policy-doc.ts, admitted to §14's signer import list at that decision). It names the customer, its curated applications with their days, identity-bound devices per ring (by patch policy ring), the days between rings, the window and an expiry of 30, 60 or 90 days. The portal builds it from the saved setting (migration 0370 keeps each revision; revision-checked; proposing revokes the previous revision on the signer; THIRD_PARTY_SIGNED_POLICY_PROPOSED/_REVOKED audited; the setting's own fresh sign-in, software.catalog). It is approved on the signer by the Windows patch policy's quorum, or, exactly as a Windows patch policy, is active at admission in direct mode and stops counting outside it. The signer signs a ring plan under it (POST /internal/v1/third-party-policies/:id/plans) only when: the application is in the document and in the feed it verified itself; the version, installer hash, detection rule (gte the feed's version) and manifest are the feed's; the plan is in the window; the days since the signer first saw the version have passed; ring N follows ring N-1; every device is the approved identity of the document's customer; and the requester is the author. Each refusal has its own code. With no feed, an expired feed or expired metadata, nothing is signed. The portal's sweep (policySweep) asks at the feed's version for the author and, in signed mode, falls back to an ordinary plan that waits for approvers when the signer refuses. In direct mode nothing falls back (§58), and the ordinary sweep is unchanged. The agent refuses an update under a third-party policy whose version is older than the installed one (older_than_installed, before anything runs, reported refused). Evidence, simulated only: unit-third-party-signed-policy.mjs (CI); Go TestThirdPartyPolicyNeverInstallsOlder; e2e-third-party-signed-policy.mjs (run-e2e.sh: a repository from rem0te-release, the signer from its CLI-pinned root, two passkey approvals, plans signed by the signer and run by rem0te-action-sim with a stub winget, a newer device refusing, a re-enrolled device falling back, direct mode, revocation). Readiness none: no real Windows computer, no real feed. §328.",
+      "tests": [
+        "apps/api/scripts/unit-third-party-signed-policy.mjs",
+        "apps/api/scripts/e2e-third-party-signed-policy.mjs"
+      ]
+    },
+    {
+      "id": "sw.curated-signed-version-source",
+      "area": "patch-management",
+      "title": "Curated application versions and installer hashes the approval signer can verify without trusting the portal",
+      "docs": "docs/third-party-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.317.0 stopping pm.third-party-signed-policy: the curated catalog carries no version or installer hash, the version a curated update installs comes from the portal's untrusted copy of the winget index and its hash from a manifest the portal fetches, and the signer has no network access or other source for either. Needs an owner decision on the source (a reviewed, signed per-version pin list shipped with releases or carried in the update repository's TUF metadata, or the signer verifying the Microsoft-signed winget source itself) and on how never-older-than-installed is held (an agent check at execution, or signed inventory reaching the signer). Blocks pm.third-party-signed-policy. Owner decision 2026-12-29: a signed feed in the update repository's TUF metadata. Built in 0.317.1. The target is thirdparty/curated-versions.json (rem0te-curated-versions/1): per curated application, the version, the detection version, the winget-pkgs manifest's SHA-256, the catalog's detection rule, and per device architecture the installer's SHA-256 (optional https URL); also a sequence and an expiry of at most 45 days. rem0te-release checks it before signing (internal/action/curatedfeed.go ParseCuratedVersions against the curated catalog compiled into the build, gen-curated-publishers.mjs now also writing curatedApps): a malformed, expired, other-catalog or unknown-application list, or another winget id or rule, is refused. rem0te-signed-publish --curated-versions publishes it, keeps it and re-signs it until it expires. The signer verifies it with its own TUF walk (approval-signer/tuf.ts, node:crypto only) from version 1 of the root its operator pins with update-root pin (write-once, SHA-256 read out). It follows root rotations by threshold and refuses expired metadata, older metadata versions, a lower feed sequence, an older application version and bytes not matching the signed target. Platform Admins see the feed as published and as the signer holds it, and download a proposal built from the index and winget-pkgs (only a proposal). Evidence, simulated only: unit-third-party-signed-policy.mjs (CI, metadata made in JavaScript); Go TestCuratedFeedRefusals; e2e-third-party-signed-policy.mjs (run-e2e.sh, a repository made by rem0te-release, which refuses an unknown-application feed). rem0te-signed-publish --curated-versions was checked with bash -n only; it was not run (it needs the release machine).",
+      "tests": [
+        "apps/api/scripts/unit-third-party-signed-policy.mjs",
+        "apps/api/scripts/e2e-third-party-signed-policy.mjs"
+      ]
     },
     {
       "id": "pm.third-party-patching-windows-validation",

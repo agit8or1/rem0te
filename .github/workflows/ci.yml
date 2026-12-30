@@ -505,6 +505,12 @@ jobs:
       # the export's audit filters with no free text, the row shape and the CSV.
       - name: Event log search tests
         run: node apps/api/scripts/unit-event-log-search.mjs
+      # Event log collection (0.316, §327): the Security log redaction (and,
+      # with pwsh, the device's copy byte for byte), the strict policy, the
+      # batch kept only within it, the cursor and the caps, and the heartbeat
+      # block run against stub Get-WinEvent and Invoke-RestMethod.
+      - name: Event log collection tests
+        run: node apps/api/scripts/unit-event-log-collection.mjs
       - name: Event log pacing, public API limits and fleet reference lookups
         run: node --test apps/api/scripts/unit-e2e-reference.mjs
       # 0.275 (§278–§280): Proxmox VE. The portal's safety rules and evacuation
@@ -1507,6 +1513,13 @@ jobs:
       # requests, CVE ties, and migration 0212's CHECKs.
       - name: Third-party patching tests
         run: node apps/api/scripts/unit-third-party-patching.mjs
+      # Third-party update policies approved once on the approval signer (0.317,
+      # §328, pm.third-party-signed-policy): the signer's own TUF walk from its
+      # pinned root (thresholds, rotation, expiry, rollback of metadata, feed
+      # sequence and versions), the policy's two-person approval or direct-mode
+      # activation, and every refusal of a plan outside the policy and the feed.
+      - name: Third-party signed policy tests
+        run: node apps/api/scripts/unit-third-party-signed-policy.mjs
 
       # Printer inventory (0.240, §236, dm.printer-inventory): the sanitiser
       # (seven configuration fields, never a job, document or owner; "not

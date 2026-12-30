@@ -41,6 +41,13 @@ Changed in 0.304.0 at the owner's decision of 2026-12-27
 it reads windows with (zod, `node:crypto`, patch-policy's clock); both are on
 `build-approval-signer.mjs`'s ALLOWED list. The signer is given no hold but
 the signed excluded weekdays.
+Changed in 0.317.0 at the owner's decisions of 2026-12-28 and 2026-12-29
+(pm.third-party-signed-policy, §328): §14's signer import list adds
+`actions/third-party-policy-doc.ts`, the shared `rem0te-third-party-policy/1`
+document and the curated version feed's schema (zod, `node:crypto`, the
+catalog and patch-policy's windows and expiry); it is on
+`build-approval-signer.mjs`'s ALLOWED list. The signer's own TUF verifier
+(`approval-signer/tuf.ts`) imports `node:crypto` only.
 
 0.27.0 added §15 for staged patching: the agent's update params are closed
 (`updates` + `reboot`, which from 0.34 is exactly `"never"` or
@@ -1902,6 +1909,7 @@ Windows Server in the lab**, never on a desktop or the fleet.
 Every one of §14's twelve actions (thirteen from 0.250, §251) declares how it is undone and whether a
 second run with the same parameters is harmless, as data in the closed
 catalog on both sides:
+Changed in 0.315.0 at the owner's decision of 2026-12-28: §324's two actions are each the other's inverse and safe to repeat (a repeat is refused before anything runs).
 
 - **The agent**: `Action.Rollback` (`Rollback{Kind, Via}`) and
   `Action.Repeatable` in `internal/action/catalog.go`, with `RollbackKinds`.
@@ -9232,6 +9240,7 @@ key `agent.remove` (off by default, like every key but `terminal.open` and
 someone without the permission or on a device that is not Windows. The
 approval page leads with a destructive warning (the catalog's `destructive`,
 only this action has one) and says what happens to RustDesk.
+Changed in 0.315.0 at the owner's decision of 2026-12-28: `linux.software.install@1` and `linux.software.uninstall@1` (§324) are `neverDirect` too, so the count is nine.
 
 Why this is consistent with §236. `rem0te-agent.exe uninstall` still refuses
 SYSTEM before anything else, so the heartbeat and everything the portal starts
@@ -9528,6 +9537,8 @@ Changed in 0.309.0 at the owner's decision of 2026-12-28: the catalog adds
 `linux.rustdesk.rotate@1` (§313), fifteen entries. Changed in 0.309.1 (same
 decision): and `linux.script.run@1`, sixteen; the no-shell rule has one
 exception, `internal/linuxhost/shell.go` (§313a).
+Changed in 0.315.0 at the owner's decision of 2026-12-28: and `linux.software.install@1` and
+`linux.software.uninstall@1` (§324), eighteen.
 Changed in 0.310.0 at the owner's decision of 2026-12-28: the same loop
 builds for macOS (`cmd/rem0te-macos-worker`, `workerOs: "macos"`). The poll
 takes a Mac only from it and a Linux computer only from the Linux worker,
@@ -9606,6 +9617,12 @@ anywhere else; it refreshes, scans, simulates twice, installs a downgraded
 package through the library's own argv and reads the version back from the
 package database. A container in CI is automated testing, never a lab.
 **The real-distro job has not run on GitHub yet.**
+Changed in 0.315.0 at the owner's decision of 2026-12-28: the update path still refuses every removal and every
+new package that is not a dependency of an upgrade; the one other way the
+library changes packages is `pkgchange.go` (`TxnEnv.Change`, §324), one
+package at its exact edition through its own simulation, which refuses
+anything but that package (an install's new dependencies aside), through the
+same allowlisted argv and the one exec site.
 
 
 §260 (0.258) is the Linux update inventory, approval rules and package
@@ -9688,6 +9705,7 @@ over transcribed fixtures (`txnrun_test.go`, `linuxpkgs_test.go`,
 simulator over the same fixtures). The real-distro job runs the worker's
 install path through a locally signed plan in each image
 (`real_worker_test.go`). **No real Linux machine has run a linux.packages action; the real-distro job has not run on GitHub.**
+Changed in 0.315.0 at the owner's decision of 2026-12-28: the worker's Linux entries are eighteen with §324's `linux.software.install@1` and `uninstall@1`, which carry their result as `linuxPackages` (kinds `software_install` and `software_uninstall`) on the action job, never a transaction row.
 
 §262 (0.260) is Linux maintenance schedules (`pm.linux-schedule-policy`,
 `pm.linux-schedule-assignment`, `pm.linux-schedule-effective`,
@@ -9967,7 +9985,9 @@ in the server's one sentence (`STORED_STATEMENT`), that whole logs are not
 collected. Tested by `unit-event-log-search.mjs` (CI),
 `e2e-event-log-search.mjs` (`run-e2e.sh`: another customer, a Business User
 not given a computer, a technician whose grant lacks the capability) and the
-browser suite's `eventLogSearchUi` (axe).
+browser suite's `eventLogSearchUi` (axe). From 0.316 (§327, the owner's
+decision of 2026-12-28) the same query also reads `CollectedEvent` for the
+same device ids, and the check names three sources.
 
 §269 (0.266) is automatic remediation (`au.remediation`;
 `docs/auto-remediation.md`). **A rule is a closed catalog action, never a
@@ -11892,6 +11912,10 @@ a worker the read-only refusal stands; the sh agent is handed no password
 and runs nothing (§24). Proof: `linuxrustdesk_test.go`, `sysops_test.go`,
 `e2e-linux-worker.mjs` (`run-e2e.sh`).
 **No real Linux computer has rotated its RustDesk password this way.**
+Changed in 0.315.1 at the owner's decision of 2026-12-28: `recordResults`
+keeps a result's `rustdesk` for §325's `linux.rustdesk.reinstall@1` too (with
+the version it installed), and `recordRustdeskResult` stores its password the
+same way.
 
 §313a (0.309.1) is script runs on Linux (`sc.run`, Linux), the §258
 exception. Changed in 0.309.1 at the owner's decision of 2026-12-28. A library
@@ -11930,7 +11954,8 @@ automation policy whose task is `pve_discover`. It signs only
 `linux.pve.discover@1`, with empty params, no script or software, for exactly
 one node, named by its enrolled identity (a headless node by its management
 ID, which no other task or remediation rule may use). It is the only Linux
-worker action a standing approval may sign. It is never activated in direct
+worker action a standing approval may sign (changed in 0.315.2 at the owner's
+decision of 2026-12-28: so is §326's `linux.script.run@1`). It is never activated in direct
 mode: the signer counts two approvers who are not its author, also for a
 customer in direct mode. It expires, is revoked and is audited like any
 automation policy. The sweep asks for each run on the author's behalf through
@@ -11970,5 +11995,159 @@ holds at most 8 in flight and catches each one's failure, so a silent peer
 holds up only its own check. Proof: `unit-connect-sync.mjs` (CI) and
 `e2e-connect-sync.mjs` (`run-e2e.sh`), against synthetic hubs only.
 **No real ClientSt0r has answered it.**
+
+§324 (0.315.0) is installing a package that is not installed, or removing
+one, on Linux (`pm.linux-new-package-install`). Changed in 0.315.0 at the
+owner's decision of 2026-12-28. Two signed catalog actions of the Linux
+management worker, `linux.software.install@1` and
+`linux.software.uninstall@1`: high risk, one computer, never direct
+(`neverDirect` on the portal and the signer, the worker's precheck refuses a
+direct plan), never offered to ClientSt0r, each the other's inverse. Their
+parameters are exactly a package `name` and its `edition`, in the token rules,
+never a name on the protected list (`LINUX_SOFTWARE_NEVER_NAMES` and
+`_PREFIXES` in `catalog.ts`, the same list as the worker's
+`softwareNeverNames`): checked by the portal, the signer (the catalog's
+params) and the worker. The worker's package library (`linuxpkg/pkgchange.go`)
+refuses the kernel and infrastructure again, a removal of a package the
+package manager calls essential, required or protected, a held package, an
+install of a package already there and a removal at another edition, then
+simulates and refuses anything but exactly the plan (an install adds new
+packages only and none of them protected; a removal removes the named package
+and nothing else). The one command is the adapter's fixed argv through the
+one exec site, no shell, the package reaching it only through `NewPkgSpec`;
+success is read from the package database. APK is refused. Proof:
+`pkgchange_test.go`, `linuxsoftware_test.go`, `e2e-linux-packages.mjs`
+(`run-e2e.sh`). **No real Linux server has installed or removed a package
+this way.**
+
+§325 (0.315.1) is reinstalling RustDesk on a Linux computer from the console
+(`ra.linux-reinstall`). Changed in 0.315.1 at the owner's decision of
+2026-12-28. **Reinstall RustDesk** (Diagnostics) on a Linux computer whose
+management worker reports it is the signed catalog action
+`linux.rustdesk.reinstall@1`: high risk, one computer, never direct
+(`neverDirect`; the worker's precheck refuses a direct plan), never offered to
+ClientSt0r. Its only parameters are the RustDesk version and each
+architecture's package SHA-256 exactly as the published signed release's
+`posix/rustdesk.txt` names them (§207), and §271's escrow key; never a URL or a
+path. The worker reads `posix/rustdesk.txt` again through the signed update
+chain under its built-in root (refused under a signed pause covering updates)
+and refuses a plan whose version or digest differs (`rustdesk_release_changed`).
+It downloads only that version's `.deb` for its architecture from the one fixed
+location the verified installer uses, keeps it only if its SHA-256 is the
+signed one, and installs it with the package library's fixed APT argv (a
+simulation that may only install or replace RustDesk and add new packages,
+then `apt-get -y -q --no-remove install --reinstall <file>`, then the package
+database). Only then does it draw a new password, escrow it and set it as
+§313 does; the portal stores it only for a succeeded run whose escrow opens,
+so the previous password stays stored until the device confirms. Proof:
+`linuxrustdeskreinstall_test.go`, `rustdeskpkg_test.go`, `rustdeskdeb_test.go`,
+`e2e-linux-worker.mjs` (`run-e2e.sh`, a loopback stand-in for the download and
+the package manager). **No real Linux computer has reinstalled RustDesk this way.**
+
+§326 (0.315.2) is scheduled and automated script runs on Linux
+(`sc.linux-automation`). Changed in 0.315.2 at the owner's decision of
+2026-12-28. An automation schedule's `script` task may name an approved POSIX
+sh library version for Linux (no parameters, §313a), through the existing
+automation-policy path: the signed standing schedule two people approve, with
+its expiry, revocation and audit. Its plans are `linux.script.run@1` only
+(`taskAction`), for exactly one computer, named by its enrolled identity (a
+headless one by its management ID), with no argument. It is never activated in
+direct mode (`neverDirectTask`): the signer counts two approvers who are not
+its author or a contributor, also for a customer in direct mode. Each run is
+an ordinary `linux.script.run` plan the signer admits under the schedule (the
+script still ACTIVE on its allowlist) and the worker verifies as any other.
+Remediation rules still take Windows scripts only. Proof:
+`unit-automation-schedule.mjs` (CI) and `e2e-linux-worker.mjs` (`run-e2e.sh`).
+**No real Linux server has run a scheduled script this way.**
+
+§327 (0.316) is event log collection (`mon.event-log-collection`), built
+to the owner's decision of 2026-12-28: a per-customer opt-in, off by
+default; a policy of Windows logs and levels; agent batches under a
+bandwidth cap; 30-day retention and a size cap per customer, oldest dropped
+first and counted; the Security log only when named, then redacted on the
+device and again on the server. No redaction existed on the monitor or fetch
+paths, so `event-log-collection/redact.ts` is one rule table, run by
+`redactSecurityEvent` and generated into the agent's
+`Protect-Rem0teEventText`; the unit test compares both byte for byte under
+pwsh. **A device cannot turn it on**: `eventCollect` goes only to an
+authenticated ACTIVE Windows device of a collecting customer, and
+`POST /enrollment/event-collect` needs the device secret and stores nothing
+while off (§166's public list gains `EnrollmentController.eventCollect`,
+`device`). `sanitizeBatch` keeps only the policy's logs and levels, inside
+the window, 500 events and the byte cap; the cursor never passes what did not
+fit. `PUT /event-logs/collection` needs `computers:event_logs`, the
+monitoring configuration reach and a person; the change and its
+`EVENT_COLLECTION_*` audit row are one transaction (no step-up key: that is a
+catalog decision). Collected events are read only by §268's search, for its
+device ids. `sweep.ts` deletes only `CollectedEvent` rows, never an audit row.
+The agent block reads with `Get-WinEvent` only, checks each log name, stops at
+500 events, 16-512 KB or 20 seconds, and posts once. Proof:
+`unit-event-log-collection.mjs` (CI), `e2e-event-log-collection.mjs`
+(`run-e2e.sh`). **No real Windows computer has forwarded an event log through
+this; every test is simulated.**
+
+§328 (0.317) is the curated third-party update policy, approved once on the
+approval signer (`pm.third-party-signed-policy`). It follows the owner's
+decisions of 2026-12-28 and 2026-12-29. In the owner's words of 2026-12-28:
+"a customer's curated third-party update policy can be approved once on the
+signer, like Windows patch policies. After that, the signer signs ring plans
+inside it." On 2026-12-29 the owner added: "the version and installer hash of
+each curated app come from a signed feed in the update repository's TUF
+metadata."
+
+The pieces:
+
+- **The feed.** The release owner publishes `thirdparty/curated-versions.json`
+  with `rem0te-signed-publish --curated-versions`. `rem0te-release` refuses a
+  malformed or expired list, and any application, winget id or detection rule
+  that is not the curated catalog compiled into the release build.
+- **The signer's own check.** The signer verifies the feed with its own TUF
+  walk (`approval-signer/tuf.ts`, `node:crypto` only). The walk starts from
+  version 1 of the root, which the operator pins with the CLI
+  (`update-root pin`, write-once, with the SHA-256 read out on the release
+  machine). It refuses:
+  - a role not signed by its threshold, or a root rotation not signed by the
+    old keys and the new;
+  - expired metadata, or a metadata version older than one already accepted;
+  - a feed whose bytes are not the signed target's;
+  - a lower feed sequence, or an application version older than in the feed
+    last accepted.
+  The serving process never writes the pin, and with no pin it accepts no feed.
+- **The document.** The policy (`rem0te-third-party-policy/1`,
+  `actions/third-party-policy-doc.ts`) names one customer, its curated
+  applications with their days, the identity-bound devices of each ring, the
+  days between rings, the window and an expiry. It needs the Windows patch
+  policy's quorum: two approvers who are not its author, plus customer sign-off
+  where required. The portal revision-checks and audits it
+  (`THIRD_PARTY_SIGNED_POLICY_PROPOSED`/`_REVOKED`, migration 0370). Revoking
+  it on the signer is one-way.
+- **What gets signed.** The signer signs a plan under the policy only when all
+  of these hold, each with its own refusal code:
+  - the application is in the document and in the feed;
+  - the version, installer hash, detection rule and manifest are exactly the
+    feed's;
+  - the plan is inside the window, and the days since the signer first saw the
+    version have passed;
+  - ring N comes after ring N-1 of the same version;
+  - every device is the approved identity, of the document's customer;
+  - the plan is requested for the document's author.
+  With no feed, an expired feed or expired metadata, nothing is signed. The
+  portal's sweep then asks for the same version as an ordinary plan that waits
+  for approvers. A plan signed under the policy is delivered only while
+  that revision is active and not revoked in the portal (as a patch policy's).
+- **Direct mode** is exactly the Windows patch policy's: the document is active
+  at admission with no approvals, and stops counting when the business leaves
+  direct mode. In direct mode nothing falls back to an ordinary plan (§58).
+- **The agent.** It accepts the plan only through the existing signed-plan
+  verification. If the device has a newer version than the plan installs, it
+  refuses a plan signed under a third-party policy as `older_than_installed`,
+  before anything runs, and reports it refused.
+
+`actions/third-party-policy-doc.ts` joins §14's import list (above). Proof:
+`unit-third-party-signed-policy.mjs` (CI), the Go tests
+`TestCuratedFeedRefusals` and `TestThirdPartyPolicyNeverInstallsOlder` (CI),
+and `e2e-third-party-signed-policy.mjs` (`run-e2e.sh`), all simulated. **No
+release owner has published a real feed, and no real Windows computer has run
+it.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -70,8 +70,8 @@ hand instead, see [Moving existing agents](#moving-existing-agents).
    agents run.
 7. Publishes. The repository is copied to a staging directory beside `/var/lib/rem0te-updates` and verified again
    there, then moved in by renames only, `timestamp.json` last. Until that last rename an agent sees the previous
-   release, complete; after it, the new one. A staging copy that fails verification is deleted and nothing is
-   replaced. Target files that the two newest targets versions no longer list are removed afterwards.
+   release, complete; after it, the new one. A staging copy that fails verification is deleted, replacing nothing.
+   Target files the two newest targets versions no longer list are then removed.
 
 It refuses to publish:
 - a version older than the one published;
@@ -79,10 +79,10 @@ It refuses to publish:
 - the same version and commit again, which is a no-op unless you pass `--republish`. Use that, for example, to add a
   newly pinned RustDesk build without a new release.
 
-**`--approval-keys FILE`** (0.38) signs the approval signer's public key list, the output of
-`approval-signer keygen`, into the release as `approval/keys.json`. That is how agents learn to trust approved
-actions ([approved-actions.md](approved-actions.md)). The list is kept in `/var/lib/rem0te-release/approval-keys.json`
-once the release carrying it is published, and every later publish signs it again, so you pass it once. A file over
+**`--approval-keys FILE`** (0.38) signs the approval signer's public key list (`approval-signer keygen`'s output)
+into the release as `approval/keys.json`, which is how agents learn to trust approved actions
+([approved-actions.md](approved-actions.md)). Once published it is kept in
+`/var/lib/rem0te-release/approval-keys.json` and re-signed by every later publish, so you pass it once. A file over
 64 KiB, one that isn't JSON, or one with anything that looks like key material (`PRIVATE`, `-----BEGIN`) is refused
 before anything is built. The signer's private key never leaves the signer. `rem0te-release` also refuses a list the
 agent would reject.
@@ -90,6 +90,12 @@ agent would reject.
 **`--escrow-keys FILE`** (0.311) signs the local administrator escrow public keys (the policy card shows them to a
 Platform Admin) in as `laps/escrow-keys.json`, kept and re-signed the same way. Once published, agents refuse a
 rotation naming another key ([local-admin-passwords.md](local-admin-passwords.md)).
+
+**`--curated-versions FILE`** (0.317, §328) signs the curated version feed in as
+`thirdparty/curated-versions.json` (per application: version, installer SHA-256 per architecture,
+manifest SHA-256). Check the console's proposal against the vendor first. `rem0te-release`
+refuses a malformed, expired or non-catalog list; raise `sequence` each time. Kept and re-signed
+until it expires.
 
 Everything it prints also goes to `/var/lib/rem0te-release/publish.log`.
 
@@ -102,18 +108,18 @@ Everything it prints also goes to `/var/lib/rem0te-release/publish.log`.
 
 It exits 1 when something needs attention.
 
-**`rem0te-signed-export-root <dir>`** copies `root1.pem` … `root3.pem` to the directory, for example a USB stick, and
-checks each copy byte for byte. It deletes them from the host only after you type `yes`. Better: give it three
-directories (`DIR1 DIR2 DIR3`) to put one key on each of three sticks, and keep them apart. It refuses a directory
-inside the checkout, any git work tree, the state directory or the published repository. Publishing and the daily
-timestamp don't need the root keys. You bring two back only to rotate a key, or to re-sign the root before it expires
-(365 days; *status* warns 30 days ahead).
+**`rem0te-signed-export-root <dir>`** copies `root1.pem` … `root3.pem` to the directory (a USB stick, say), checks
+each copy byte for byte, and deletes them from the host only after you type `yes`. Better: give three directories
+(`DIR1 DIR2 DIR3`), one key on each of three sticks kept apart. It refuses a directory inside the checkout, any git
+work tree, the state directory or the published repository. Publishing and the daily timestamp don't need the root
+keys; bring two back only to rotate a key or re-sign the root before it expires (365 days; *status* warns 30 days
+ahead).
 
 **The timer**, `rem0te-timestamp-refresh.timer`, runs `rem0te-signed-refresh` daily as `rem0te-release`, with no
 network access and no access to the portal's configuration. It re-signs the timestamp, which lasts 7 days, and
 publishes it through the same staged, verified path, so `timestamp.json` is the only file that changes. It also
-re-signs the snapshot when it has under 10 days left, and re-signs unchanged targets when they have under 14 days
-left. A release normally does that long before.
+re-signs the snapshot under 10 days left, and unchanged targets under 14 days left (a release normally does that
+long before).
 
 #### Updating the signing commands
 
@@ -131,32 +137,28 @@ deploy/release). Run 'sudo deploy/release/rem0te-signed-setup.sh --no-publish' f
 and the signing repository), then publish again. Nothing was published.
 ```
 
-Before 0.223 an old command published quietly with what it knew: a host whose commands dated from 0.40 published
-0.204 without its Linux and macOS installers, and the console kept offering the unverified one-liner.
-
 ### The trade-off, stated plainly
 
-This mode keeps the keys **on the portal host**, under a separate user. That is the same compromise these docs already
-accept for the [approval signer](approved-actions.md) as a separate local user.
+This mode keeps the keys **on the portal host**, under a separate user: the compromise these docs already accept for
+the [approval signer](approved-actions.md).
 
 - **What it still protects.** The portal runs as `reboot` and can't read `/var/lib/rem0te-release`. Nothing in the API
-  references that directory, loads a key or runs `rem0te-release` (`scripts/check-security-invariants.mjs` §56). So a
-  compromise of the portal *application* can't sign anything: its code, its database, its web sessions. Agents still
-  run only code signed by the owner's keys, exactly as in *What it protects* above.
-- **What it gives up.** **Root on this host can sign.** Anyone who gets root on the portal host, or anyone you let
-  `sudo`, can publish a release every signed agent will install. With an offline release machine, root on the portal
-  host can only withhold updates.
-- **Export the root keys.** Do it right after setup. Root on the host can then still sign releases with the targets
-  key, but it can't rewrite the root of trust. After an incident you bring two root keys back, rotate the targets,
-  snapshot and timestamp keys away from the host, and agents follow the rotation. If the root keys stayed on the
-  host, a compromise could replace the root itself, and the only way back is to reinstall every agent.
-- **What gets signed is what is committed.** `publish` builds `HEAD` of the checkout. Whoever can commit to that
-  checkout, or to the branch you pull into it, chooses what the agents run. Review what you deploy.
+  references that directory, loads a key or runs `rem0te-release` (`scripts/check-security-invariants.mjs` §56), so a
+  compromise of the portal *application* (its code, database or web sessions) can't sign anything. Agents still run
+  only code signed by the owner's keys.
+- **What it gives up.** **Root on this host can sign**: anyone with root or `sudo` on the portal host can publish a
+  release every signed agent will install. With an offline release machine, such a person can only withhold updates.
+- **Export the root keys** right after setup. Root on the host can then still sign releases with the targets key,
+  but can't rewrite the root of trust: after an incident you bring two root keys back, rotate the targets, snapshot
+  and timestamp keys away from the host, and agents follow the rotation. With the root keys left on the host, a
+  compromise could replace the root itself, and the only way back is to reinstall every agent.
+- **What gets signed is what is committed.** `publish` builds the checkout's `HEAD`, so whoever can commit to it, or
+  to the branch you pull into it, chooses what the agents run. Review what you deploy.
 - **Nothing goes to GitHub.** The owner's `root.json` is never committed. The tracked file stays `{}`, and `publish`
   refuses to run otherwise. No CI job builds, signs or publishes anything (§56 checks that nothing under `.github`
   names these scripts). Keys, metadata and builds stay on this host and in the directory you export to.
 
-For the stronger arrangement, move the whole thing to a machine that isn't the portal. That is the stricter way below.
+The stronger arrangement, on a machine that isn't the portal, is the stricter way below.
 
 > **Not yet proven on Windows.** The single-host tooling is tested end to end in a temporary directory against a
 > scratch API (`apps/api/scripts/e2e-signed-release.mjs`): setup, publish, the refusals, refresh and export. The
@@ -213,10 +215,10 @@ The chain is a standard [TUF](https://theupdateframework.io) repository with con
 
 Every role must have its own key, and the tool refuses a key reused across roles.
 
-That table is the stricter way. With the easy way (0.37), every key starts in `/var/lib/rem0te-release/keys` on the
-portal host, readable only by `rem0te-release`. The root keys then move to offline media with
-`rem0te-signed-export-root`. The targets, snapshot and timestamp keys stay on the host so publishing and the daily
-timestamp can run.
+That table is the stricter way. With the easy way (0.37) every key starts in `/var/lib/rem0te-release/keys` on the
+portal host, readable only by `rem0te-release`; the root keys then move to offline media with
+`rem0te-signed-export-root`, and the targets, snapshot and timestamp keys stay so publishing and the daily timestamp
+can run.
 
 **Signing that approves a job,** such as a fix that changes something on a device, is a different key hierarchy. It
 belongs to a later milestone and never appears in this repository. **Portal administration,** meaning sessions and
@@ -390,9 +392,7 @@ keep working, and the page shows *Legacy allowed retired*.
 **A server with no signed repository** (*Unsigned: no signing configured*) installs no Windows agent at all
 from 0.208 (§202, `sec.legacy-enrollment-closed`): `windows.ps1`, with an enrolment token or without one,
 serves a refusal that runs nothing (`STANDARD_INSTALL_CLOSED`), as the `.exe` and `.msi` already did
-(`503`). Until 0.208 it served the standard installer to whoever ran it, so a new computer could still be
-enrolled as a standard agent, read-only from its first heartbeat and with no signed agent to migrate to.
-No heartbeat asks a standard agent to fetch it, and no password rotation reaches it. *Add device* says
+(`503`). No heartbeat asks a standard agent to fetch it, and no password rotation reaches it. *Add device* says
 that signed releases must be set up instead of showing a command (`GET /public/install/posix/info`
 carries `windowsSignedAgent`). There is no override: the test switch below is the only exception, and
 production never honours it. Set up signed releases to add, update or migrate anything.
@@ -415,10 +415,8 @@ changes the mode.
 
 ### The default is signed only once signing is configured (0.193)
 
-Until 0.193 a portal started in *Legacy allowed* whatever was set up. A server with signed releases configured still
-let every legacy agent run whatever PowerShell the portal served, as SYSTEM, until someone switched it off.
-
-From 0.193 the setting is a choice, never a default:
+Until 0.193 a portal started in *Legacy allowed* whatever was set up; from 0.193 the setting is a choice, never a
+default:
 
 | Nobody chose, and… | The setting reads as | Shown as |
 |---|---|---|
@@ -428,25 +426,21 @@ From 0.193 the setting is a choice, never a default:
 Once recorded, the choice stays: a repository that later goes missing does not reopen the legacy path. From 0.202
 *Legacy allowed* can no longer be chosen at all (above).
 
-**Upgrading.** Migration 0164 keeps a *Legacy allowed* that someone chose, because the choice was audited when it
-was set. Every other *Legacy allowed* was the old default, and is cleared. On a server with a signed repository, the
-first read after the upgrade then records *Signed only*, and from then on legacy agents get nothing to run. If you
-still have legacy agents, the staged path is:
+**Upgrading.** Migration 0164 keeps a *Legacy allowed* that someone chose (audited when set) and clears every other,
+the old default. With a signed repository, the first read after the upgrade then records *Signed only*, and legacy
+agents get nothing to run. With legacy agents still in place, the staged path is:
 
 1. Before upgrading, look at **Windows agents** on this page. With no legacy agents, there is nothing to do.
-2. With legacy agents, allow **portal migration** after upgrading (reviewed). (Before 0.202 you could also
-   choose *Legacy allowed*; from 0.202 a stored one is retired, above.) Portal migration hands each legacy agent one script that
-   installs the signed agent, pinned to its digest.
+2. With legacy agents, allow **portal migration** after upgrading (reviewed; from 0.202 a stored *Legacy allowed*
+   is retired, above). It hands each legacy agent one script that installs the signed agent, pinned to its digest.
 3. Move them: one device from the console, automatic migration (canary first), or GPO/Intune with
    `rem0te-agent.exe migrate` (*Moving existing agents*, below).
 4. When the table shows no legacy agents, switch portal migration off, or switch back to *Signed only*.
 
-Nothing in this path signs anything new. The signed agent is the trust model:
-- signed metadata (TUF) with root rotation;
-- plans approved on the approval signer, bound to their business and computers, with a window, a replay journal
-  and revocation statements.
-
-The legacy agent cannot verify a signature, so the only safe thing to do with it is to stop handing it code.
+Nothing in this path signs anything new. The signed agent is the trust model (signed TUF metadata with root
+rotation; plans approved on the approval signer, bound to their business and computers, with a window, a replay
+journal and revocation statements). The legacy agent cannot verify a signature, so the only safe thing is to stop
+handing it code.
 
 Notes on these settings:
 - Review means the same independent review as Technician Access: someone other than the requester approves, and both
@@ -480,8 +474,8 @@ script, which then can't claim anything.
 ## Moving existing agents
 
 Each method below keeps the machine's enrollment, its device secret (`heartbeat.dat`), the RustDesk configuration
-and password, and the scheduled tasks. Migration re-runs the same installer body that every legacy update already
-runs. The difference is that this copy is signed and receives its values as a parameters file.
+and password, and the scheduled tasks. Migration re-runs every legacy update's installer body, but signed, with its
+values in a parameters file.
 
 **GPO or Intune (independent of the portal).** Distribute the official `rem0te-agent.exe` from the GitHub release,
 after checking its SHA-256 against the release notes, and run it elevated. With the easy way (0.37) nothing is
@@ -500,16 +494,16 @@ the file's own SHA-256 is its name.
 **Locally:** run the same command from an elevated prompt.
 
 **Locally, from the device's page (0.38).** On a standard Windows agent, **Overview → Agent** has *Upgrade on the
-device itself*: one line to paste into PowerShell run as administrator on that device, with a copy button. It is
-built from the signed agent the repository publishes now. It downloads that build by its digest into a fresh
-directory locked to SYSTEM and Administrators, runs `migrate --portal <this portal>` only if the SHA-256 matches, and
-the agent verifies everything else against signed metadata. It is the same check as the portal-served migration
-script, without that script's `exit`, which would close the window and its output. It is offered in every portal
+device itself*: one line, with a copy button, to paste into PowerShell run as administrator on that device. Built
+from the signed agent published now, it downloads that build by its digest into a fresh directory locked to SYSTEM
+and Administrators and runs `migrate --portal <this portal>` only if the SHA-256 matches; the agent verifies
+everything else against signed metadata. It is the portal-served migration script's check without its `exit`, which
+would close the window and its output. It is offered in every portal
 mode, including *Signed only*, because nothing is served to the device: a person runs it. It needs a published
 signed agent and a portal address, and anyone who can see the device can see it (it holds no secret).
 
 When a device fetched a migration and has not checked in since, the block opens by itself and says so: the console
-cannot reach it, so this is the way back. That was every migration under 0.37.1–0.37.2 (see
+cannot reach it, so this is the way back (as for every migration under 0.37.1–0.37.2, see
 [troubleshooting](troubleshooting.md)).
 
 **Through the portal, every legacy agent:** use *Signed only + portal migration*.
@@ -517,13 +511,13 @@ cannot reach it, so this is the way back. That was every migration under 0.37.1�
 - Use it when GPO or Intune isn't available, and only while you trust the portal.
 
 **Through the portal, one device from the console (0.34).** Open the device and press **Upgrade to full agent**
-(the full agent is the signed agent), give a reason, and confirm it is you. From 0.37 the button sits at the top of
-the device's page, beside Connect, for anyone with *computers:edit*, as well as on the **Overview → Agent** card; the
-**Agent out of date** chip opens it too. Both places use the same request, dialog, fresh sign-in and audit entry. On a
+(the full agent is the signed agent), give a reason, and confirm it is you. The button sits at the top of the
+device's page beside Connect, for anyone with *computers:edit*, and on the **Overview → Agent** card; the **Agent out
+of date** chip opens it too. All use the same request, dialog, fresh sign-in and audit entry. On a
 standard Windows agent it is always shown: when the server will not offer it (no signed release published, no device
 secret, *Signed only*, updates paused, a rollout running) it is disabled, with the reason beside it, what to do, and a
 link to **Devices → Full agent**. While a request is open it reads *Upgrade requested — waiting for check-in*. A signed
-agent shows **Full agent** instead; Linux and macOS show the installer command to re-run on the device. For several at
+agent shows **Full agent**; Linux and macOS show the installer command to re-run on the device. For several at
 once, select them on **Devices → All devices** and use **Upgrade to full agent…** (at most 200 per request; each
 device is decided on its own and refused with its reason). Follow them on **Devices → Agent migrations**
 (`/endpoints/agent-migrations`).
@@ -553,19 +547,16 @@ agent**), a fresh sign-in, and a reason, which is audited (`AGENT_MIGRATION_REQU
 `AGENT_MIGRATION_COMPLETED`, `AGENT_MIGRATION_CANCELLED`, and `DEVICE_BULK_ACTION` for a selection).
 
 **Why this needs no second person, when turning on portal migration does.** A standard agent already trusts the
-portal completely: anyone who can press *Reinstall agent* on it can make the portal run its installer there as
-SYSTEM. Migrating that one device is one more such run, of a fixed script whose only inputs are the portal's address
-and the digest the offline-signed repository lists. It gives a compromised portal nothing it didn't already have
-over that machine, and leaves the machine where the portal has *less* power: afterwards it runs only code signed by
-keys the portal never holds. Turning on portal migration is different: it decides what **every** legacy agent is
-handed, including ones nobody asked about, which is why it goes to review.
+portal completely: anyone who can press *Reinstall agent* can make the portal run its installer there as SYSTEM.
+Migrating one device is one more such run, of a fixed script whose only inputs are the portal's address and the
+digest the offline-signed repository lists. It gives a compromised portal nothing new over that machine, and leaves
+the portal *less* power: afterwards it runs only code signed by keys the portal never holds. Portal migration
+decides what **every** legacy agent is handed, including ones nobody asked about, so it goes to review.
 
-**Why it is refused in Signed only.** In that mode you have contained the legacy agents: the portal hands them nothing
-to run. A per-device migration is a portal-served script run on a legacy agent — exactly what the mode withholds,
-and what turning on portal migration puts to review. Allowing it would let one person reopen, machine by machine, the
-path the mode closed. In Signed only, migrate locally or through GPO/Intune, or ask for portal migration. That the
-script itself is harmless today doesn't change this: what the mode contains is the legacy agent running whatever the
-portal serves.
+**Why it is refused in Signed only.** That mode contains the legacy agents: the portal hands them nothing to run. A
+per-device migration is a portal-served script run on a legacy agent, exactly what the mode withholds and what
+portal migration puts to review; allowing it would let one person reopen the closed path machine by machine, however
+harmless the script is today. In Signed only, migrate locally or through GPO/Intune, or ask for portal migration.
 
 To check a machine afterwards, run `rem0te-agent.exe status`. It prints the pin, the trust-root version and the
 result of the last update. From 0.34 the heartbeat also reports that last result and its time, and the device's
@@ -632,7 +623,7 @@ gives the command to re-run on the device instead.
 
 ## Moving devices automatically (0.37)
 
-From 0.37 the portal moves standard Windows agents to the signed agent by itself, once a signed agent is published.
+The portal moves standard Windows agents to the signed agent by itself once a signed agent is published.
 **Devices → Full agent** (`/endpoints/full-agent`) shows the whole process as four steps, each with its live state and,
 when it is not done, the command that does it:
 
@@ -653,14 +644,13 @@ only to Platform Admins.
 
 **How it moves them: canary first.** The automatic migration runs one rollout per published build:
 
-- **One canary.** It picks one eligible device that is checking in now, the most recently heard from, and makes an
-  ordinary per-device migration request for it. This is the same row, nonce, `windows.ps1?updateNonce=` script and
-  heartbeat hand-out as **Upgrade to full agent** (see *Moving existing agents* above), made by the system with no
-  requester.
+- **One canary**: the most recently heard-from eligible device checking in now gets an ordinary per-device
+  migration request (the same row, nonce, `windows.ps1?updateNonce=` script and heartbeat hand-out as **Upgrade to
+  full agent**, above), made by the system with no requester.
 - **Confirmed only on the published build.** The canary must report the signed channel *and* the published build's
   digest within 2 hours of being asked. A failed update result (`installer exit` other than 0, `installer failed`,
-  `metadata-refused`), the request cancelled by a person, or no confirmation within 2 hours **halts** the rollout.
-  The reason is kept and shown, and the canary's automatic request is stopped so a failing migration isn't re-run
+  `metadata-refused`), the request cancelled by a person, or no confirmation within 2 hours **halts** the rollout,
+  with the reason kept and shown, and stops the canary's automatic request so a failing migration isn't re-run
   every 30 minutes.
 - **A soak.** After confirmation the canary must keep reporting that build for the soak (default 60 minutes, 15–1440)
   with no failed update result, and check in once more after the soak ends. Anything else halts the rollout. Nothing
@@ -670,23 +660,22 @@ only to Platform Admins.
   an `updates` containment pause applies, while a staged rollout owns it, while its update policy opts it out of
   automatic agent updates (agent mode *Off* on the customer, site or device-group policy; in *Window* mode, outside
   the window), while it is not checking in, if a person cancelled a move for it, or for any reason **Upgrade to full
-  agent** would refuse it. That last check is the same precondition function, run again when the request is written.
+  agent** would refuse it (the same precondition function, run again when the request is written).
 - **A new build** starts a new rollout with a new canary for the devices still on the standard agent. Devices
   already on the signed agent are never migrated again: they update themselves (0.36).
 - **Halted** stays halted. A Platform Admin can **Resume**, which asks the same canary again with its clocks from now,
   or **Restart with another canary**. The old canary isn't picked again for that build. Neither skips the canary.
 
 **Refused exactly as per-device migration is.** In **Signed only**, with or without portal migration, the automatic
-migration does nothing. Without portal migration, the portal hands standard agents nothing to run, which is what a
-per-device migration is refused for. With it, every standard agent is already handed the migration at each check-in.
-Containment holds it at the request and again at the heartbeat. Nothing new runs on a device, and nothing writes the
+migration does nothing: without portal migration standard agents are handed nothing to run, and with it every one is
+already handed the migration at each check-in. Containment holds it at the request and again at the heartbeat. Nothing new runs on a device, and nothing writes the
 update-trust mode.
 
 **Settings.** On the Full agent page, a Platform Admin can set the mode (`canary_then_all`, the default, or `off`) and the soak.
-Turning it on, or shortening the soak, needs a fresh sign-in. Turning it off, or lengthening the soak, doesn't: stopping
-must always be easy. Every change is audited with before and after (`AGENT_AUTO_MIGRATION_SETTINGS_CHANGED`). So are
+Turning it on or shortening the soak needs a fresh sign-in; turning it off or lengthening the soak doesn't, so
+stopping is always easy. Every change is audited with before and after (`AGENT_AUTO_MIGRATION_SETTINGS_CHANGED`). So are
 the rollout's steps, as the system: `AGENT_AUTO_MIGRATION_CANARY_CHOSEN`, `…_CANARY_CONFIRMED`, `…_ROLLING`,
-`…_HALTED`, and `…_RESUMED` / `…_RESTARTED` with the admin. The per-device requests aren't audit entries. They are
+`…_HALTED`, and `…_RESUMED` / `…_RESTARTED` with the admin. The per-device requests aren't audit entries but
 `AgentMigration` rows marked automatic, shown on the Agent card, on **Agent migrations** and on the Full agent page,
 like 0.36's automatic-update attempts. `AUTO_MIGRATION_SWEEP=off` stops the sweep in one API process, and every test
 stack sets it. `AUTO_MIGRATION_SWEEP_SECONDS` (default 60) sets how often it runs.
@@ -697,15 +686,10 @@ the rollout halts, run `rem0te-agent.exe status` on the canary before resuming.
 
 ## Automatic update checks (0.36)
 
-Until 0.36 a signed agent ran `rem0te-agent.exe update` only when a heartbeat
-response carried `updateRustdesk` or `reinstallAgent` — when someone clicked
-*Check for update now*, or a rollout asked. Nothing checked on a schedule,
-whatever the Agent card's *Portal update mode* said (that is the portal's
-Signed only setting: what it hands **standard** agents, not how often a signed
-one checks. From 0.202 a standard agent is read-only in every mode but for its
-migration, and *Legacy allowed* is retired).
-
-From 0.36 two things ask, both through the same `update` code path, so both
+The Agent card's *Portal update mode* is the portal's Signed only setting:
+what it hands **standard** agents, not how often a signed one checks. Two
+things ask a signed agent to run `rem0te-agent.exe update`, besides *Check for
+update now* or a rollout, both through the same `update` code path, so both
 are refused by the signed pause and install only what signed metadata lists:
 
 - **The portal**, when the build a signed agent reports is not the one the

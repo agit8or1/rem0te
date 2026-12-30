@@ -909,6 +909,18 @@
     {
       "name": "0340_connect_health_check",
       "sha256": "35c594100d18e111ab7d04544fcedbe05fd912c54e91bb90104dec47a2db53c5"
+    },
+    {
+      "name": "0350_linux_software_audit",
+      "sha256": "bae4544c13ee55f5734ea5497d5b158619e5ed79881eb3c106d06f7013d04a5b"
+    },
+    {
+      "name": "0360_event_log_collection",
+      "sha256": "2f39a6d5091f023debfab30d334b34ea06f53b9f6286854c5c340e180891b08f"
+    },
+    {
+      "name": "0370_third_party_signed_policy",
+      "sha256": "947eb975b85095a412f223166ee478f14b32f6d271cc297ae80ba7b6e2c26f48"
     }
   ]
 }

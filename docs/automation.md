@@ -13,6 +13,13 @@ signed plan's `notBefore` (see [Tasks](#one-time-scheduling) below).
 Everything here has been tested against a simulated agent (the agent's real verifier and executor, running
 PowerShell 7 and a simulated winget on Linux). **None of it has run on a real Windows computer yet.**
 
+### Linux scripts (0.315.2)
+
+At the owner's decision of 2026-12-28 (`sc.linux-automation`, §326) a schedule may run an approved POSIX sh
+version (no parameters) on **one** Linux device whose management worker reports `linux.script.run@1`. Each run is
+a `linux.script.run` plan signed under the schedule and verified by the worker, as a run on request is. It always
+needs two approvers, also in direct mode. Simulated only.
+
 ## What a schedule names
 
 | Part | What it is |

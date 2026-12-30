@@ -14,3 +14,7 @@ func NewPackages(*Options, Identity, string) action.LinuxPackages { return nil }
 func NewPve(*Options, Identity, string) action.PveOps { return nil }
 
 func (o *Options) rebootCheck(Identity, string) string { return "" }
+
+// No RustDesk reinstall on macOS (0.315.1): the macOS worker acts on nothing
+// of RustDesk's.
+func (o *Options) rustdeskPackages(string) action.LinuxRustdeskPackages { return nil }

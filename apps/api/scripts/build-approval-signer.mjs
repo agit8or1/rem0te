@@ -42,7 +42,8 @@ if (!out && !listOnly) { console.error('usage: build-approval-signer.mjs --out D
 // 0.268 (§271): the local administrator rotation's closed parameters (pure; node:crypto and zod only).
 // 0.269 (§272): the AppLocker policy composer the catalog's parameters run (pure; node:crypto and zod only).
 // 0.304: the signed Linux maintenance schedule and the window arithmetic it reads (pure; node:crypto, zod and patch-policy's clock).
-const ALLOWED = [/^actions\/linux-schedule-doc\.js$/, /^linux-maintenance\/schedule\.js$/, /^approval-signer\//, /^actions\/catalog\.js$/, /^actions\/retry\.js$/, /^actions\/automation-policy\.js$/, /^actions\/remediation-rule\.js$/, /^actions\/local-admin-params\.js$/, /^actions\/applocker-policy\.js$/, /^actions\/script-run\.js$/, /^actions\/patch-policy\.js$/, /^actions\/device-result\.js$/, /^patching\/posture\.js$/, /^integration\/crypto\.js$/];
+// 0.317 (§328): the curated third-party update policy and the curated version feed's schema (pure; node:crypto, zod, catalog and patch-policy).
+const ALLOWED = [/^actions\/linux-schedule-doc\.js$/, /^actions\/third-party-policy-doc\.js$/, /^linux-maintenance\/schedule\.js$/, /^approval-signer\//, /^actions\/catalog\.js$/, /^actions\/retry\.js$/, /^actions\/automation-policy\.js$/, /^actions\/remediation-rule\.js$/, /^actions\/local-admin-params\.js$/, /^actions\/applocker-policy\.js$/, /^actions\/script-run\.js$/, /^actions\/patch-policy\.js$/, /^actions\/device-result\.js$/, /^patching\/posture\.js$/, /^integration\/crypto\.js$/];
 const DIRECT_DEPS = ['@simplewebauthn/server', 'zod'];
 
 const require = createRequire(import.meta.url);

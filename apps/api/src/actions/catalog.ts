@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../integration/crypto';
-import { LocalAdminRotateParams, RustdeskRotateParams } from './local-admin-params';
+import { LocalAdminRotateParams, RustdeskReinstallParams, RustdeskRotateParams } from './local-admin-params';
 import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES, scriptPlanProblem } from './script-run';
 import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from './applocker-policy';
 
@@ -11,7 +11,7 @@ import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Thirty-two actions. Starting the Print Spooler on one computer (0.26); installing
+ * Thirty-eight actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -35,7 +35,10 @@ import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from
  * need it and rebooting a Linux computer; and (0.275) the worker's Proxmox VE
  * discovery, a node's maintenance step and reboot, and a container's package
  * scan, install and restart (LXC Method B); and (0.276) a guest's named
- * snapshot before patching. Nothing here can carry a
+ * snapshot before patching; and (0.309) the Linux RustDesk rotation and
+ * script run; and (0.315, the owner's decision of 2026-12-28) installing or
+ * removing one chosen Linux package, and (0.315.1) reinstalling RustDesk on
+ * Linux from the signed release. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
  * text — parameters are closed enums, bounded integers, update identities or
  * typed script arguments checked against a reviewed schema — so an AI
@@ -1019,7 +1022,7 @@ export const REMOVABLE_STORAGE: CatalogAction = {
 
 // The closed parameters and their values live beside the catalog, as the
 // script run's do (local-admin-params.ts); re-exported here.
-export { LOCAL_ADMIN_LENGTHS, LOCAL_ADMIN_CHARSETS, LOCAL_ADMIN_ACCOUNT_RE, LOCAL_ADMIN_RESERVED, localAdminAccountOk, LocalAdminRotateParams, RustdeskRotateParams, RUSTDESK_ESCROW_ACCOUNT } from './local-admin-params';
+export { LOCAL_ADMIN_LENGTHS, LOCAL_ADMIN_CHARSETS, LOCAL_ADMIN_ACCOUNT_RE, LOCAL_ADMIN_RESERVED, localAdminAccountOk, LocalAdminRotateParams, RustdeskReinstallParams, RustdeskRotateParams, RUSTDESK_ESCROW_ACCOUNT } from './local-admin-params';
 export type { LocalAdminCharset } from './local-admin-params';
 /** Said wherever the action is offered or described. */
 export const LOCAL_ADMIN_UNPROVEN = 'Rotating a local administrator password has been tested against a simulated Windows computer only; its Windows lab step creates, rotates and deletes a throwaway account on a disposable runner. It has not yet rotated a password on a managed Windows computer.';
@@ -1804,10 +1807,129 @@ export const LINUX_SCRIPT_RUN: CatalogAction = {
   repeat: { safe: false, why: 'The catalog cannot know whether a script does the same thing twice, so a run is never treated as safe to repeat.' },
 };
 
+// ── Installing a new package, or removing one, on Linux (0.315) ─────────────
+// pm.linux-new-package-install. Changed in 0.315.0 at the owner's decision of
+// 2026-12-28. Keep in step with internal/action/linuxsoftware.go and
+// internal/linuxpkg/pkgchange.go. Requested from the device's Patches tab
+// (Linux updates card: Install or remove a package).
+
+/** Said wherever either is offered or described. */
+export const LINUX_SOFTWARE_UNPROVEN = 'Installing and removing a chosen Linux package has been tested with transcribed package-manager fixtures and a simulated worker only; it has not run on a real managed Linux server.';
+/**
+ * Never installed or removed by linux.software.*: the init system, the C
+ * library and the tools a system cannot work without, the package manager,
+ * the kernel and bootloaders, a Proxmox VE node's platform, RustDesk and
+ * Rem0te's own. The same list as the worker's (linuxsoftware.go
+ * softwareNeverNames and softwareNeverPrefixes); the worker's package library
+ * adds the package manager's own essential, required and protected packages.
+ */
+export const LINUX_SOFTWARE_NEVER_NAMES = [
+  'systemd', 'systemd-sysv', 'init', 'sysvinit-core', 'openrc',
+  'libc6', 'libc-bin', 'glibc', 'glibc-common', 'musl',
+  'coreutils', 'util-linux', 'busybox',
+  'base-files', 'base-passwd', 'filesystem', 'setup', 'login', 'passwd', 'shadow-utils',
+  'openssh-server', 'openssh', 'ca-certificates', 'gnupg', 'debian-archive-keyring',
+  'rustdesk',
+  'apt', 'dpkg', 'rpm', 'dnf', 'dnf5', 'libdnf', 'libdnf5', 'yum', 'zypper', 'libzypp', 'apk-tools',
+  'kernel', 'kernel-core', 'kernel-default', 'proxmox-ve',
+] as const;
+export const LINUX_SOFTWARE_NEVER_PREFIXES = ['rem0te', 'rustdesk', 'linux-image', 'linux-modules', 'linux-signed', 'linux-headers', 'linux-libc', 'kernel-', 'pve-', 'proxmox-', 'grub', 'shim', 'systemd-', 'libsystemd', 'efibootmgr'] as const;
+export const linuxSoftwareNever = (name: string) => (LINUX_SOFTWARE_NEVER_NAMES as readonly string[]).includes(name) || LINUX_SOFTWARE_NEVER_PREFIXES.some((p) => name.startsWith(p));
+/** Exactly a package name and its edition (version), the token rules, never a protected name. */
+export const LinuxSoftwareParams = z.object({
+  name: z.string().regex(LINUX_PKG_NAME_RE).refine((n) => !linuxSoftwareNever(n), 'a kernel, infrastructure, remote-support or Rem0te package is never installed or removed this way'),
+  edition: z.string().regex(LINUX_PKG_VERSION_RE),
+}).strict();
+
+const LINUX_SOFTWARE_WARNINGS = [
+  LINUX_WORKER_NEEDED,
+  'The plan names one package and its exact edition (version). Before anything runs the worker checks the package manager\'s lock, free space, the package database\'s health and any hold, then simulates the change: anything but exactly this package (and, for an install, new dependencies) is refused and nothing runs.',
+  'The kernel, the package manager, bootloaders, the init system and C library, a Proxmox VE node\'s platform, RustDesk and Rem0te\'s own packages are never installed or removed this way; nor is a package the package manager calls essential, required or protected.',
+  LINUX_SOFTWARE_UNPROVEN,
+];
+
+export const LINUX_SOFTWARE_INSTALL: CatalogAction = {
+  id: 'linux.software.install',
+  version: 1,
+  title: 'Install a package (Linux)',
+  description: 'Installs one package that is not installed, at exactly the edition named, with the package manager\'s own argument list (no shell). The simulation may add new dependencies and nothing else: an install that would upgrade, downgrade, reinstall or remove anything already there is refused. Success is reported only when the package database shows the package at that edition. Nothing is restarted.',
+  params: LinuxSoftwareParams,
+  warnings: [...LINUX_SOFTWARE_WARNINGS, 'A package installed this way is configured by its own maintainer scripts, which run as root.'],
+  verification: 'The worker reads the package database afterwards and reports success only when the package is installed at the approved edition; it lists every package the simulation added, then sends a fresh signed scan.',
+  doesNotProve: ['that the program works or is configured', 'that its maintainer scripts did nothing else', 'that the package is safe to run'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 120,
+  direct: false,
+  indirectVia: 'Requested from the device\'s Patches tab (Linux updates card: Install or remove a package).',
+  integration: false,
+  acknowledge: 'I understand that this installs exactly this package and edition, with any new dependencies, as root.',
+  neverDirect: true,
+  rollback: { kind: 'inverse', via: 'linux.software.uninstall', how: 'Remove the package again with linux.software.uninstall. New dependencies it brought stay installed.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'A second install of a package that is now installed is refused before anything runs.' },
+};
+
+export const LINUX_SOFTWARE_UNINSTALL: CatalogAction = {
+  id: 'linux.software.uninstall',
+  version: 1,
+  title: 'Remove a package (Linux)',
+  description: 'Removes one installed package, installed now at exactly the edition named, and nothing else, with the package manager\'s own argument list (no shell). Configuration files are kept (remove, not purge). A package another package depends on, one the package manager calls essential, required or protected, or one held, is refused. Success is reported only when the package database no longer lists it.',
+  params: LinuxSoftwareParams,
+  warnings: [...LINUX_SOFTWARE_WARNINGS, 'Whatever the package provided stops working. Its configuration files stay on the computer.'],
+  verification: 'The worker reads the package database afterwards and reports success only when the package is no longer installed, then sends a fresh signed scan.',
+  doesNotProve: ['that nothing on the computer still needed what it provided', 'that its files outside the package database are gone'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 120,
+  direct: false,
+  indirectVia: 'Requested from the device\'s Patches tab (Linux updates card: Install or remove a package).',
+  integration: false,
+  acknowledge: 'I understand that this removes exactly this package, and that whatever it provided stops working.',
+  neverDirect: true,
+  rollback: { kind: 'inverse', via: 'linux.software.install', how: 'Install the package again with linux.software.install, if its repository still offers that edition.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'A second removal of a package that is gone is refused before anything runs.' },
+};
+
+// ── Reinstalling RustDesk on Linux (0.315.1, §325) ──────────────────────────
+// ra.linux-reinstall. Changed in 0.315.1 at the owner's decision of
+// 2026-12-28. Keep in step with internal/action/linuxrustdeskreinstall.go.
+// Requested with Reinstall RustDesk on the device's Diagnostics tab.
+
+/** Said wherever it is offered or described. */
+export const LINUX_RUSTDESK_REINSTALL_UNPROVEN = 'Reinstalling RustDesk on Linux has been tested against the code of the worker with a stand-in package and package manager only; it has not reinstalled RustDesk on a real Linux computer.';
+
+export const LINUX_RUSTDESK_REINSTALL: CatalogAction = {
+  id: 'linux.rustdesk.reinstall',
+  version: 1,
+  title: 'Reinstall RustDesk (Linux)',
+  description: 'Reinstalls RustDesk on one Linux computer through its management worker, from the package the signed release names: the version and the package SHA-256 in posix/rustdesk.txt, which the worker reads again through the signed update chain and must match the plan. The package is kept only with that digest and installed with the package manager\'s own argument list (no shell). Then the worker draws a new permanent password, escrows it to this server\'s key and sets it; the previous password stays stored until the new one is confirmed.',
+  params: RustdeskReinstallParams as unknown as z.ZodType<Record<string, unknown>>,
+  warnings: [
+    'RustDesk restarts while it is reinstalled: open sessions end, and the computer cannot be reached through RustDesk until it is back.',
+    'The new password replaces the old one for new connections once it is set. If the reinstall or the password fails, the stored password stays and the result says so.',
+    LINUX_RUSTDESK_REINSTALL_UNPROVEN,
+  ],
+  verification: 'The worker reports "succeeded" only when the package database shows RustDesk at the signed version and rustdesk --password exited 0, with a signed commitment to the password beside its ciphertext; this server stores it only when the ciphertext opens and matches that commitment.',
+  doesNotProve: ['that RustDesk connects to the relay (only connecting does)', 'that RustDesk\'s own settings survived the reinstall'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'Requested with Reinstall RustDesk on the device\'s Diagnostics tab.',
+  integration: false,
+  acknowledge: 'I understand that this reinstalls RustDesk from the signed release, ends open sessions and replaces this computer\'s RustDesk password.',
+  neverDirect: true,
+  rollback: { kind: 'none', how: 'A reinstall cannot be undone: reinstall again from the release signed then, or install another version on the computer.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'A second run installs the same signed package again and draws and escrows another password; nothing else changes.' },
+};
+
 /** The seven Proxmox actions, in catalog order (0.276 adds the snapshot). */
 export const LINUX_PVE_ACTIONS = [LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT] as const;
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, DISK_CLEANUP, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT, LINUX_RUSTDESK_ROTATE, LINUX_SCRIPT_RUN];
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, DISK_CLEANUP, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT, LINUX_RUSTDESK_ROTATE, LINUX_SCRIPT_RUN, LINUX_SOFTWARE_INSTALL, LINUX_SOFTWARE_UNINSTALL, LINUX_RUSTDESK_REINSTALL];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

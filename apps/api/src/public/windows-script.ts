@@ -453,6 +453,75 @@ function assertSafe(value: string, re: RegExp, what: string): string {
   return value;
 }
 
+/**
+ * The heartbeat's event log collection block (0.316, §327), as heartbeat.ps1
+ * carries it. This file imports nothing (the signed installer and the Windows
+ * lab load it alone), so the block is held here as text; its source of truth
+ * is event-log-collection/agent-block.ts (built from redact.ts's rule table),
+ * and scripts/unit-event-log-collection.mjs fails unless the two are identical.
+ */
+export const EVENT_COLLECT_BLOCK = String.raw`# ---- Event log collection (0.316, §327) -------------------------------------
+# Only when this device's customer turned collection on. Reads, never writes;
+# Security log text is redacted here and again on the server.
+function Protect-Rem0teEventText([string]$s) {
+    if (-not $s) { return '' }
+    if ($s.Length -gt 2000) { $s = $s.Substring(0, 2000) }
+    $s = $s -creplace '[\u2028\u2029\u0085]', ' '
+    $s = $s -creplace '\r\n', [string][char]10
+    $s = $s -creplace '[\x00-\x08\x0b-\x1f\x7f]', ' '
+    $s = $s -creplace '(?im)^([ \t]*(?:Account Name|Account Domain|Security ID|Logon ID|Linked Logon ID|Logon GUID|Network Account Name|Network Account Domain|Workstation Name|Source Workstation|Source Network Address|Source Address|Destination Address|Network Address|Client Address|Client Name|Caller Computer Name|Calling Station ID|User Name|User Principal Name|SAM Account Name|Display Name|Home Directory|Profile Path|Old Account Name|New Account Name|Target Server Name|Member Name|Member ID)[ \t]*:[ \t]*)(?!-[ \t]*$)[^ \t\n][^\n]*', '$1[redacted]'
+    $s = $s -creplace '(?i)(?<![A-Za-z0-9_])(password|passwd|pwd|secret|token|api[_-]?key|authorization)(["'']?[ \t]*[:=][ \t]*)((?:Bearer|Basic)[ \t]+[^ \t\n]+|"[^"\n]*"|''[^''\n]*''|[^ \t\n]+)', '$1$2[redacted]'
+    $s = $s -creplace '(?i)[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\\ \t\n"''<>|]+', '%USERPROFILE%'
+    $s = $s -creplace '(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{40,}={0,2}', '[redacted]'
+    $s = $s -creplace '(?i)(?<![A-Za-z0-9-])S-1-5-21(?:-[0-9]{1,10}){1,5}', '[redacted-sid]'
+    $s = $s -creplace '(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}', '[redacted-email]'
+    $s = $s -creplace '(?<![0-9.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9]|\.[0-9])', '[redacted-ip]'
+    if ($s.Length -gt 2000) { $s = $s.Substring(0, 2000) }
+    return $s
+}
+if ($state.agentSecret -and $resp -and $resp.data -and $resp.data.eventCollect) {
+    try {
+        $ec = $resp.data.eventCollect
+        $ecAllowed = @('Application','System','Security','Setup','Windows PowerShell')
+        try { $ecMaxBytes = [int]$ec.maxBytes } catch { $ecMaxBytes = 16384 }
+        if ($ecMaxBytes -lt 16384) { $ecMaxBytes = 16384 }; if ($ecMaxBytes -gt 524288) { $ecMaxBytes = 524288 }
+        try { $ecMaxEvents = [int]$ec.maxEvents } catch { $ecMaxEvents = 1 }
+        if ($ecMaxEvents -lt 1) { $ecMaxEvents = 1 }; if ($ecMaxEvents -gt 500) { $ecMaxEvents = 500 }
+        $ecLevels = @(); foreach ($ecL in @($ec.levels)) { if ($null -ne $ecL -and ([string]$ecL -match '^[0-5]$')) { $ecLevels += ('Level=' + [string]$ecL) } }
+        $ecOut = @(); $ecBytes = 0; $ecFull = $false
+        $ecClock = [Diagnostics.Stopwatch]::StartNew()
+        foreach ($ecQ in @($ec.logs | Select-Object -First 5)) {
+            if ($ecFull -or $ecClock.Elapsed.TotalSeconds -ge 20) { break }
+            $ecLn = [string]$ecQ.log
+            if (-not ($ecAllowed -contains $ecLn)) { continue }
+            $ecLeft = $ecMaxEvents - $ecOut.Count
+            if ($ecLeft -lt 1) { $ecFull = $true; break }
+            if ($ecQ.after -and ([string]$ecQ.after -match '^[0-9]{1,19}$')) { $ecCond = @('EventRecordID > ' + [string]$ecQ.after) } else { $ecCond = @('TimeCreated[timediff(@SystemTime) <= 86400000]') }
+            if ($ecLevels.Count -gt 0) { $ecCond += ('(' + ($ecLevels -join ' or ') + ')') }
+            $ecXp = '*[System[' + ($ecCond -join ' and ') + ']]'
+            $ecEvs = @()
+            # No match is an error to Get-WinEvent, not an empty result.
+            try { $ecEvs = @(Get-WinEvent -LogName $ecLn -FilterXPath $ecXp -Oldest -MaxEvents $ecLeft -ErrorAction Stop) } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { continue } }
+            foreach ($ce in $ecEvs) {
+                if ($ecClock.Elapsed.TotalSeconds -ge 20) { $ecFull = $true; break }
+                try { $ecMsg = [string]$ce.Message } catch { $ecMsg = '' }
+                if ($ecLn -eq 'Security') { $ecMsg = Protect-Rem0teEventText $ecMsg } elseif ($ecMsg.Length -gt 2000) { $ecMsg = $ecMsg.Substring(0, 2000) }
+                $ecPv = [string]$ce.ProviderName; if ($ecPv.Length -gt 128) { $ecPv = $ecPv.Substring(0, 128) }
+                $ecSz = [Text.Encoding]::UTF8.GetByteCount($ecMsg) + [Text.Encoding]::UTF8.GetByteCount($ecPv) + 96
+                if (($ecBytes + $ecSz) -gt $ecMaxBytes) { $ecFull = $true; break }
+                $ecAt = $null; if ($ce.TimeCreated) { $ecAt = $ce.TimeCreated.ToUniversalTime().ToString('o') }
+                $ecOut += @{ log = $ecLn; recordId = [string]$ce.RecordId; eventId = [long]$ce.Id; level = [int]$ce.Level; provider = $ecPv; at = $ecAt; message = $ecMsg }
+                $ecBytes += $ecSz
+            }
+        }
+        if ($ecOut.Count -gt 0) {
+            $ecBody = @{ rustdeskId = $id; agentSecret = $state.agentSecret; events = $ecOut } | ConvertTo-Json -Compress -Depth 4
+            Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/enrollment/event-collect') -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($ecBody)) -ContentType 'application/json; charset=utf-8' -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop | Out-Null
+        }
+    } catch { $ecBody = $null; $ecOut = @() }
+}
+# ---- End of event log collection`;
+
 export function buildLegacyWindowsScript(o: LegacyScriptOptions): string {
   const hostVal = assertSafe(o.host ?? '', HOSTNAME_RE, 'Server relay host');
   const keyVal = assertSafe(o.key ?? '', BASE64_RE, 'Server public key');
@@ -3709,6 +3778,7 @@ try {
 ${v.selfCheckHook}
 ${v.retireHook}
 ${v.actionHook}${v.metricBufferAck}
+${EVENT_COLLECT_BLOCK}
 # ---- The tray (0.36) ---------------------------------------------------------
 # Whether a chat is open, for the tray: it asks the portal often only while one
 # is. A flag and a time, readable by the signed-in users; nothing else.

@@ -272,6 +272,31 @@ export class UpdateTrustService implements OnApplicationBootstrap {
   agentTarget() { return this.targetFile(AGENT_TARGET); }
 
   /**
+   * 0.315.1 (ra.linux-reinstall, §325): the RustDesk version and Linux
+   * package digests the published signed posix/rustdesk.txt names (§207),
+   * every line checked; null when no release signs one or it does not
+   * parse. What a Linux reinstall's plan names; the worker reads the same
+   * file through the signed chain and refuses a plan that differs.
+   */
+  signedRustdeskRelease(): { version: string; linux: { x86_64: string; aarch64: string } } | null {
+    const t = this.targetFile(POSIX_INSTALL_TARGETS.rustdesk);
+    if (!t || t.length > 4096) return null;
+    let text: string;
+    try { text = fs.readFileSync(t.path, 'utf8'); } catch { return null; }
+    const kv = new Map<string, string>();
+    for (const l of text.replace(/\n$/, '').split('\n')) {
+      const i = l.indexOf('=');
+      if (i < 1 || kv.has(l.slice(0, i))) return null;
+      kv.set(l.slice(0, i), l.slice(i + 1));
+    }
+    const version = kv.get('version') ?? '';
+    const x = kv.get('linux_x86_64') ?? '', a = kv.get('linux_aarch64') ?? '';
+    const sha = (v: string) => v === '' || /^[0-9a-f]{64}$/.test(v);
+    if (kv.get('schema') !== 'rem0te-posix-rustdesk/1' || !/^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/.test(version) || !sha(x) || !sha(a) || (!x && !a)) return null;
+    return { version, linux: { x86_64: x, aarch64: a } };
+  }
+
+  /**
    * One metadata file as the POSIX bootstrap reads it (0.204, §197): the
    * canonical bytes its signatures cover, or the signatures as lines. Null
    * (404) for a name outside the closed pattern or a file that is missing

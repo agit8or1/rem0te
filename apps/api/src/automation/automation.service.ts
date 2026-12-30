@@ -22,9 +22,9 @@ import { connectivityOf } from '../common/connectivity';
 import {
   AUTOMATION_SCHEMA, AutomationDoc, AutomationOffline, AutomationRecurrence, HOURLY_EVERY, MAX_AUTOMATION_DAYS, MAX_AUTOMATION_TARGETS, MAX_RUNS_PER_OCCURRENCE,
   automationDigest, automationNextOccurrence, automationNextOccurrences, automationOccurrenceAt, latestNotAfter, offlineInWords, recurrenceInWords, recurrenceKind,
-  neverDirectTask, taskAction, taskInWords, targetsInWords, validateAutomationDoc, type AutomationTask, type RestartTask,
+  linuxScriptTask, neverDirectTask, taskAction, taskInWords, targetsInWords, validateAutomationDoc, type AutomationTask, type RestartTask,
 } from '../actions/automation-policy';
-import { LINUX_PVE_DISCOVER, REBOOT_SCHEDULE } from '../actions/catalog';
+import { LINUX_PVE_DISCOVER, LINUX_SCRIPT_RUN, REBOOT_SCHEDULE } from '../actions/catalog';
 import { targetTally } from '../actions/target-tally';
 import { EXPIRY_NEVER, expiryMsOf, type PolicyWindow } from '../actions/patch-policy';
 import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
@@ -351,7 +351,8 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
 
   private actionOf(t: AutomationTask): CatalogAction {
     if (t.kind === 'restart') return REBOOT_SCHEDULE;
-    if (t.kind === 'script') return SCRIPT_RUN;
+    // 0.315.2 (§326): a Linux (POSIX sh) version runs as linux.script.run@1 through the management worker.
+    if (t.kind === 'script') return linuxScriptTask(t) ? LINUX_SCRIPT_RUN : SCRIPT_RUN;
     if (t.kind === 'pve_discover') return LINUX_PVE_DISCOVER;
     return taskAction(t).id === SOFTWARE_UNINSTALL.id ? SOFTWARE_UNINSTALL : SOFTWARE_INSTALL;
   }
@@ -411,8 +412,9 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     const restarts = caps?.status === 200 && (caps.body as { restartWindows?: number }).restartWindows === 1;
     const never = caps?.status === 200 && (caps.body as { neverExpires?: number }).neverExpires === 1;
     const pveDiscovery = caps?.status === 200 && (caps.body as { pveDiscoverySchedules?: number }).pveDiscoverySchedules === 1;
+    const linuxScripts = caps?.status === 200 && (caps.body as { linuxScriptSchedules?: number }).linuxScriptSchedules === 1;
     return {
-      signerConfigured: configured, signerSupportsAutomation: supports, signerSupportsRestartWindows: restarts, signerSupportsNeverExpiry: never, signerSupportsPveDiscovery: pveDiscovery,
+      signerConfigured: configured, signerSupportsAutomation: supports, signerSupportsRestartWindows: restarts, signerSupportsNeverExpiry: never, signerSupportsPveDiscovery: pveDiscovery, signerSupportsLinuxScripts: linuxScripts,
       sweep: { enabled: AutomationService.sweepEnabled(), everySeconds: AutomationService.sweepSeconds() },
       why: !configured ? 'Automation schedules need the approval signer (APPROVAL_SIGNER_INTERNAL_URL).' : !supports ? 'The approval signer answering is older than 0.58 and does not support automation policies. Install the 0.58 signer.' : null,
     };
@@ -450,8 +452,13 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
       if (dto.targets.kind !== 'computers' || dto.targets.endpointIds.length !== 1) this.bad('BAD_TARGETS', 'A Proxmox VE discovery schedule names exactly one node.');
       task = { kind: 'pve_discover', params: {} };
     } else if (dto.task.kind === 'script') {
-      const t = await this.scripts.automationTask(actor, dto.task.scriptVersionId, dto.task.parameters, dto.task.timeoutMinutes, dto.businessId);
+      // 0.315.2 (§326): a POSIX sh version for Linux too: one computer, no arguments, always two approvers.
+      const t = await this.scripts.automationTask(actor, dto.task.scriptVersionId, dto.task.parameters, dto.task.timeoutMinutes, dto.businessId, { allowLinux: true });
       task = { kind: 'script', params: t.params, script: t.block };
+      if (linuxScriptTask(task)) {
+        if (!ready.signerSupportsLinuxScripts) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer answering is older than 0.315.2 and does not sign Linux script schedules. Install the 0.315.2 signer.' });
+        if (dto.targets.kind !== 'computers' || dto.targets.endpointIds.length !== 1) this.bad('BAD_TARGETS', 'A Linux script schedule names exactly one computer.');
+      }
     } else {
       const t = await this.software.automationTask(actor, dto.task.entryId, dto.task.operation, dto.businessId);
       task = { kind: 'software', operation: dto.task.operation, params: t.params, display: t.display };
@@ -467,8 +474,10 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
       const dec = await this.access.evaluateAction(actor, ep, 'high');
       if (!dec.ok) throw new ForbiddenException({ code: dec.reason.toUpperCase(), message: `${name}: ${dec.message}`, endpointId: id });
       // 0.311 (§316): a Proxmox VE node runs the Linux worker; the plan's own readiness decides it, and a headless one is named by its management ID.
-      if (dto.task.kind === 'pve_discover') {
-        const nr = this.actions.readiness(ep, `${LINUX_PVE_DISCOVER.id}@${LINUX_PVE_DISCOVER.version}`);
+      // 0.315.2 (§326): so does a Linux script schedule's computer, for linux.script.run@1.
+      if (dto.task.kind === 'pve_discover' || linuxScriptTask(task)) {
+        const lact = dto.task.kind === 'pve_discover' ? LINUX_PVE_DISCOVER : LINUX_SCRIPT_RUN;
+        const nr = this.actions.readiness(ep, `${lact.id}@${lact.version}`);
         if (nr) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: ${nr}`, endpointId: id });
         const digest = bindingDigest(ep.rustdeskNode);
         if (!digest) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: this device has no enrolled device identity.`, endpointId: id });
@@ -588,7 +597,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
       tenantId: biz.tenantId ?? undefined, customerId: dto.businessId, actorId: actor.userId, actorIp: actor.ip, action: 'AUTOMATION_POLICY_CREATED', resource: 'automation_policy', resourceId: row.id,
       meta: {
         name: dto.name, digest, approval: activeNow ? 'direct' : 'signed', action: `${action.id}@${action.version}`, task: taskInWords(task),
-        ...(task.kind === 'script' ? { scriptVersionId: task.params.scriptVersionId, sha256: task.params.sha256, parameters: task.params.parameters }
+        ...(task.kind === 'script' ? { scriptVersionId: task.params.scriptVersionId, sha256: task.params.sha256, parameters: task.params.parameters, ...(linuxScriptTask(task) ? { linux: true, neverDirect: true } : {}) }
           : task.kind === 'software' ? { entryId: task.display.entryId, packageId: task.params.packageId, version: task.params.version }
             : task.kind === 'pve_discover' ? { pveDiscover: true, neverDirect: true }
               : { restartRule: task.rule, ...(task.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}) }),

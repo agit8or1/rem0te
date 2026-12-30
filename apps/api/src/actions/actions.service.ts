@@ -34,11 +34,11 @@ import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
 import { bindingDigest } from '../enrollment/enrolment-identity';
-import { LINUX_HEALTH_CHECK, LOCAL_ADMIN_ROTATE, LINUX_RUSTDESK_ROTATE, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
+import { LINUX_HEALTH_CHECK, LOCAL_ADMIN_ROTATE, LINUX_RUSTDESK_REINSTALL, LINUX_RUSTDESK_ROTATE, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
 import { APPLOCKER_APPLY, APPLOCKER_ENFORCE } from './catalog';
 import { composePolicy } from './applocker-policy';
 import { LinuxHealthResult, linuxWorkerReadiness } from './linux-worker';
-import { LinuxPackagesResult, isLinuxPackageAction } from '../linux-updates/linux-packages';
+import { LinuxPackagesResult, isLinuxPackageAction, isLinuxSoftwareAction } from '../linux-updates/linux-packages';
 import { LocalAdminAgentResult } from '../local-admin/local-admin';
 import { EscrowEnvelope } from '../local-admin/escrow';
 import { PveResultShape } from '../proxmox/pve-model';
@@ -142,7 +142,8 @@ export const AgentResult = z.object({
   // linux.rustdesk.rotate (0.309, §313): whether rustdesk took the password,
   // and the password encrypted to the escrow key. recordResults hands the
   // ciphertext to local-admin/ and keeps only its hash in the result.
-  rustdesk: z.object({ set: z.boolean(), escrow: EscrowEnvelope.optional() }).strict().optional(),
+  // 0.315.1 (§325): and linux.rustdesk.reinstall, which also reports the version the package database shows.
+  rustdesk: z.object({ set: z.boolean(), escrow: EscrowEnvelope.optional(), installed: z.string().regex(/^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/).optional() }).strict().optional(),
   // windows.logs.collect (0.32). Bounded here, then redacted again and capped
   // by sanitizeLogs before anything is stored.
   logs: z.array(z.object({
@@ -231,8 +232,11 @@ export interface PlanRequest {
    * 0.266 (§269): `kind: 'remediation'` names an automatic remediation rule
    * (actions/remediation-rule.ts) and the alert the plan is for; the signer
    * decides it within the rule and its limits.
+   * 0.317 (§328): `kind: 'third_party'` names a curated third-party update
+   * policy (actions/third-party-policy-doc.ts); the signer signs the plan only
+   * inside the document and its own verified curated version feed.
    */
-  underPolicy?: { policyId: string; digest: string; evidence: unknown; kind?: 'automation' | 'remediation'; alert?: unknown };
+  underPolicy?: { policyId: string; digest: string; evidence: unknown; kind?: 'automation' | 'remediation' | 'third_party'; alert?: unknown };
   /**
    * 0.304 (pm.linux-schedule-signer-window): a Linux maintenance plan asked for
    * under a signed schedule. The signer admits it only inside that window; it
@@ -312,6 +316,10 @@ export class ActionsService {
   onRustdeskResult(fn: NonNullable<ActionsService['rustdeskHook']>) { this.rustdeskHook = fn; }
   private linuxRustdeskRotator: ((actor: ActorContext, endpointId: string) => Promise<{ success: boolean; status: string; jobId: string }>) | null = null;
   onLinuxRustdeskRotation(fn: NonNullable<ActionsService['linuxRustdeskRotator']>) { this.linuxRustdeskRotator = fn; }
+  /** 0.315.1 (§325): the console's Linux RustDesk reinstall, made by local-admin/ like the rotation. */
+  private linuxRustdeskReinstaller: ((actor: ActorContext, endpointId: string) => Promise<{ success: boolean; status: string; jobId: string }>) | null = null;
+  onLinuxRustdeskReinstall(fn: NonNullable<ActionsService['linuxRustdeskReinstaller']>) { this.linuxRustdeskReinstaller = fn; }
+  linuxRustdeskReinstall(actor: ActorContext, endpointId: string) { return this.linuxRustdeskReinstaller ? this.linuxRustdeskReinstaller(actor, endpointId) : null; }
   /** The console's Linux RustDesk rotation, or null when local-admin/ is not loaded. */
   linuxRustdeskRotation(actor: ActorContext, endpointId: string) { return this.linuxRustdeskRotator ? this.linuxRustdeskRotator(actor, endpointId) : null; }
 
@@ -764,7 +772,9 @@ export class ActionsService {
         ? await this.signer.submitUnderAutomation(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest })
         : r.underPolicy.kind === 'remediation'
           ? await this.signer.submitUnderRemediation(r.underPolicy.policyId, { plan, ruleDigest: r.underPolicy.digest, alert: r.underPolicy.alert })
-          : await this.signer.submitUnderPolicy(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest, evidence: r.underPolicy.evidence })
+          : r.underPolicy.kind === 'third_party'
+            ? await this.signer.submitUnderThirdParty(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest })
+            : await this.signer.submitUnderPolicy(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest, evidence: r.underPolicy.evidence })
       : r.linuxSchedule
         ? await this.signer.submitUnderLinuxSchedule(r.linuxSchedule.scheduleId, { plan, scheduleDigest: r.linuxSchedule.digest, phase: r.linuxSchedule.phase, zone: r.linuxSchedule.zone })
       : r.retryOf
@@ -801,7 +811,7 @@ export class ActionsService {
       meta: { endpointIds: eps.map((e) => e.id), action: `${action.id}@${action.version}`, params: r.params, risk,
         // 0.54: the RustDesk-session exception and a restart's chosen time, said plainly.
         ...((r.params as { ignoreRemoteSession?: unknown }).ignoreRemoteSession === true ? { ignoreRemoteSession: true } : {}),
-        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}), ...(r.underPolicy?.kind === 'remediation' ? { remediation: true } : {}), ...(r.linuxSchedule ? { linuxSchedule: r.linuxSchedule.scheduleId } : {}),
+        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}), ...(r.underPolicy?.kind === 'remediation' ? { remediation: true } : {}), ...(r.underPolicy?.kind === 'third_party' ? { thirdPartyPolicy: true } : {}), ...(r.linuxSchedule ? { linuxSchedule: r.linuxSchedule.scheduleId } : {}),
         ...(allowance ? { retryAllowed: allowance.max } : {}), ...(r.retryOf ? { retryOf: r.retryOf.rootId, attempt: r.retryOf.attempt } : {}) },
     });
     // Signed already, by the signer's own decision (under a policy, or in
@@ -1153,6 +1163,9 @@ export class ActionsService {
     // 0.266 (§269): a remediation rule's plan is delivered only while the rule is ACTIVE and live; revoked, expired or back to a dry run, nothing more reaches a device.
     const rr = await this.prisma.autoRemediationRule.findUnique({ where: { id }, select: { status: true, mode: true } });
     if (rr) return rr.status === 'REVOKED' ? 'policy_revoked' : rr.status !== 'ACTIVE' || rr.mode !== 'live' ? 'policy_not_in_force' : null;
+    // 0.317 (§328): a third-party update policy's plan is delivered only while that revision is ACTIVE and not revoked here.
+    const tp = await this.prisma.thirdPartySignedPolicy.findUnique({ where: { id }, select: { status: true, revokedAt: true } });
+    if (tp) return tp.revokedAt || tp.status === 'REVOKED' ? 'policy_revoked' : tp.status !== 'ACTIVE' ? 'policy_not_in_force' : null;
     return 'policy_not_in_force';
   }
 
@@ -1211,7 +1224,8 @@ export class ActionsService {
       }
       // 0.309 (§313): the same for linux.rustdesk.rotate's escrow.
       let rdRef: Awaited<ReturnType<NonNullable<ActionsService['rustdeskHook']>>> = null;
-      if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id) r.rustdesk = undefined;
+      // 0.315.1 (§325): and for linux.rustdesk.reinstall's.
+      if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id && t.job.actionId !== LINUX_RUSTDESK_REINSTALL.id) r.rustdesk = undefined;
       if (r.rustdesk && t.result === null && ['DISPATCHED', 'UNKNOWN'].includes(t.status)) {
         if (!this.rustdeskHook && r.rustdesk.escrow) continue;
         try { rdRef = this.rustdeskHook ? await this.rustdeskHook(r.jobId, endpointId, r) : null; } catch (e) { this.log.warn(`RustDesk escrow for ${r.jobId}/${endpointId} not stored, not acknowledged: ${(e as Error).message}`); continue; }
@@ -1224,7 +1238,8 @@ export class ActionsService {
       // 0.256: health facts only from the Linux health check.
       if (r.linuxHealth && t.job.actionId !== LINUX_HEALTH_CHECK.id) r.linuxHealth = undefined;
       // 0.259: package facts only from the Linux package actions.
-      if (r.linuxPackages && !isLinuxPackageAction(t.job.actionId)) r.linuxPackages = undefined;
+      // 0.315 (pm.linux-new-package-install): and from linux.software.*, kept on the job only.
+      if (r.linuxPackages && !isLinuxPackageAction(t.job.actionId) && !isLinuxSoftwareAction(t.job.actionId)) r.linuxPackages = undefined;
       // 0.275: Proxmox facts only from the Proxmox actions.
       if (r.pve && !t.job.actionId.startsWith('linux.pve.')) r.pve = undefined;
       // A restart report only from an update plan whose signed rule allowed one.
@@ -1236,7 +1251,7 @@ export class ActionsService {
       const stored = { ...r, script: script ? scriptSummary(script) : undefined };
       // 0.268 (§271): the escrow's hash and commitment only; the ciphertext is stored sealed apart.
       if (r.localAdmin) (stored as { localAdmin?: unknown }).localAdmin = { ...r.localAdmin, escrow: escrowRef ?? undefined };
-      if (r.rustdesk) (stored as { rustdesk?: unknown }).rustdesk = { set: r.rustdesk.set, escrow: rdRef ?? undefined };
+      if (r.rustdesk) (stored as { rustdesk?: unknown }).rustdesk = { set: r.rustdesk.set, escrow: rdRef ?? undefined, ...(r.rustdesk.installed ? { installed: r.rustdesk.installed } : {}) };
       // 0.288 (§295): the result and its ACTION_RESULT row are one
       // transaction. A row that cannot be written leaves the result
       // unrecorded and unacknowledged, so the agent sends it again; a

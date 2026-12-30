@@ -132,6 +132,8 @@ enum ActivityAction {
   // 0.259 (§261): the Linux package actions (migration 0204).
   LINUX_PACKAGES_REQUESTED
   LINUX_PACKAGES_RESULT
+  // 0.315 (pm.linux-new-package-install, §324): install or remove one package (migration 0350).
+  LINUX_SOFTWARE_REQUESTED
   LINUX_MAINTENANCE_POLICY_CREATED
   LINUX_MAINTENANCE_POLICY_CHANGED
   LINUX_MAINTENANCE_POLICY_DELETED
@@ -168,6 +170,8 @@ enum ActivityAction {
   THIRD_PARTY_DEFERRAL_ENDED
   THIRD_PARTY_AUTO_PROPOSED
   THIRD_PARTY_AUTO_REFUSED
+  THIRD_PARTY_SIGNED_POLICY_PROPOSED
+  THIRD_PARTY_SIGNED_POLICY_REVOKED
   // 0.265 (§268, mon.event-log-search): one search across devices over stored event records; ids, closed filters and counts only.
   EVENT_LOG_SEARCHED
   // 0.268 (§271): local administrator passwords (policy, rotation, escrow, reveal).
@@ -747,6 +751,10 @@ enum ActivityAction {
   ACTION_RECOVERY_VERIFIED
   MDM_CORRELATION_CONFIRMED
   MDM_CORRELATION_DISMISSED
+  // 0.316 (§327, mon.event-log-collection): a customer's event log collection turned on or off, or its policy changed.
+  EVENT_COLLECTION_ENABLED
+  EVENT_COLLECTION_DISABLED
+  EVENT_COLLECTION_POLICY_CHANGED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -1111,6 +1119,7 @@ model Customer {
   linuxRebootPolicy     LinuxRebootPolicy?
   /// 0.264 (§267): third-party application patching for this customer (no row: off).
   thirdPartyPatchSetting ThirdPartyPatchSetting?
+  thirdPartySignedPolicies ThirdPartySignedPolicy[]
   localAdminPolicy      LocalAdminPolicy?
   /// 0.269 (§272): the customer's application-control rule set, its rules and the recorded reviews.
   appControlRuleSet     AppControlRuleSet?
@@ -1191,6 +1200,9 @@ model Customer {
   connectSyncConflicts   ConnectSyncConflict[]   @relation("ConnectSyncConflictCustomer")
   connectAssetLinks      ConnectAssetLink[]      @relation("ConnectAssetLinkCustomer")
   integrationHeldProposals IntegrationHeldProposal[]
+  /// 0.316 (§327): event log collection, a per-customer opt-in (off by default).
+  eventCollectionPolicy EventCollectionPolicy?
+  collectedEvents       CollectedEvent[]
 }
 
 model Site {
@@ -1541,6 +1553,9 @@ model Endpoint {
   duplicatesAsOlder DeviceDuplicateSuggestion[] @relation("DuplicateOlder")
   duplicatesAsNewer DeviceDuplicateSuggestion[] @relation("DuplicateNewer")
 
+  /// 0.316 (§327): events collected from this device, and where its agent has read up to.
+  collectedEvents     CollectedEvent[]
+  eventCollectCursors EventCollectionCursor[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -8566,6 +8581,37 @@ model ThirdPartyPatchSetting {
   createdAt   DateTime @default(now())
 }
 
+/// 0.317 (§328, pm.third-party-signed-policy): a customer's curated
+/// third-party update policy as proposed to the approval signer
+/// (rem0te-third-party-policy/1, actions/third-party-policy-doc.ts). One row
+/// per revision; a new revision revokes the one before on the signer. The
+/// portal mirrors the signer's status here and never decides anything from
+/// it: the signer holds the document, its approvals and its ledger.
+model ThirdPartySignedPolicy {
+  /// The signer's policy id (32 hex).
+  id           String    @id
+  customerId   String
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId     String?
+  revision     Int
+  digest       String
+  doc          Json
+  /// The signer's last answer: AWAITING_APPROVAL ACTIVE REJECTED REVOKED EXPIRED (CHECK).
+  status       String
+  direct       Boolean   @default(false)
+  approvalUrl  String
+  message      String?
+  checkedAt    DateTime?
+  createdById  String
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+  revokedById  String?
+  revokeReason String?
+
+  @@unique([customerId, revision])
+  @@index([customerId, createdAt])
+}
+
 /// 0.264 (§267): when this server first saw a version as the winget index's
 /// latest for a curated application. "Available for N days" counts from
 /// here, never from the vendor's release date, which nothing here knows.
@@ -10236,3 +10282,70 @@ model IntegrationHeldProposal {
   @@index([customerId])
 }
 
+
+/// 0.316 (§327, mon.event-log-collection; the owner's decision of 2026-12-28):
+/// a customer's event log collection. Off by default (no row is off). Which
+/// Windows logs and levels the agent forwards, and the agent's cap per batch.
+/// The Security log only when `logs` names it. Written only by
+/// EventCollectionService.setPolicy, audited in the same transaction. The
+/// counters are the server's: what it holds, what the size cap dropped
+/// (oldest first), what the 30-day retention expired, and what it refused.
+model EventCollectionPolicy {
+  id            String    @id @default(cuid())
+  tenantId      String?
+  customerId    String    @unique
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  enabled       Boolean   @default(false)
+  logs          String[]
+  levels        Int[]
+  maxBatchKb    Int       @default(128)
+  storedBytes   BigInt    @default(0)
+  droppedEvents BigInt    @default(0)
+  droppedBytes  BigInt    @default(0)
+  expiredEvents BigInt    @default(0)
+  refusedEvents BigInt    @default(0)
+  lastDropAt    DateTime?
+  updatedById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+}
+
+/// 0.316 (§327): one event a device's agent forwarded under its customer's
+/// collection policy. Security log text is redacted on the device and again
+/// here (`redacted`). Kept 30 days and under the customer's size cap; the
+/// retention sweep deletes only these rows.
+model CollectedEvent {
+  id         BigInt   @id @default(autoincrement())
+  tenantId   String?
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId String
+  endpoint   Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  log        String
+  recordId   BigInt
+  eventId    BigInt?
+  level      Int?
+  provider   String?
+  message    String?
+  at         DateTime
+  receivedAt DateTime @default(now())
+  bytes      Int
+  redacted   Boolean  @default(false)
+
+  @@unique([endpointId, log, recordId])
+  @@index([customerId, at])
+  @@index([endpointId, at])
+  @@index([at])
+}
+
+/// 0.316 (§327): how far a device's agent has read each log (the newest
+/// record id the server took), handed back on the next heartbeat.
+model EventCollectionCursor {
+  endpointId  String
+  endpoint    Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  log         String
+  recordId    BigInt
+  lastBatchAt DateTime @default(now())
+
+  @@id([endpointId, log])
+}

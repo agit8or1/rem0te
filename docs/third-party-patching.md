@@ -104,8 +104,8 @@ minutes) asks for an update on a device when **all** of these hold:
   whole hours inside it, at most eight);
 - no blackout holds the customer;
 - the customer is **not** in direct mode on the approval signer. In direct mode the signer signs
-  at admission with no person, so automatic requests are never made there: request each update
-  by hand;
+  at admission with no person, so automatic requests are never made there, except under a
+  third-party update policy (below): request each update by hand;
 - whoever last saved the setting can still change the customer's software catalog (the request
   is made on their behalf, with their present reach);
 - the device is online, its agent is 0.255 or later (the publisher check), and its inventory says
@@ -123,6 +123,27 @@ hour apart. The customer's page says why nothing is being requested when somethi
 `THIRD_PARTY_SWEEP=off` stops the sweep; `THIRD_PARTY_SWEEP_SECONDS` changes its interval (test
 stacks only).
 
+## Approved once on the approval signer (0.317)
+
+A **third-party update policy** lets two people approve a customer's automatic updates once on
+the approval signer's page, as a Windows patch policy. The signer then signs each update inside it.
+
+- **Contents**: the applications set to automatic with their days, the Windows devices with a
+  signed agent by patch policy ring (enrolled identity), the ring days, the window, an expiry of
+  30 to 90 days. A Business Owner (in person) or Platform Admin with Approve updates proposes it on
+  *Patching → Third-party updates*; a new revision revokes the previous one. Audited.
+- **Versions and hashes** come only from the **curated version feed** the release owner signs into
+  the update repository ([update-signing.md](update-signing.md)). The signer verifies it from its
+  own pinned root ([approved-actions.md](approved-actions.md)) and refuses expired, rolled-back or
+  altered metadata and a lower sequence or older version.
+- **The signer signs** only the feed's version, hash, rule and manifest, for an application in
+  the policy, inside the window and ring order once its days have passed, for the policy's
+  approved devices. Anything else, or no usable feed, falls back to an ordinary plan that waits
+  for approvers.
+- **Direct mode**: active at once, as a Windows patch policy; refusals do not fall back.
+- **The device** refuses an update older than the version it has (*older than installed*,
+  reported refused). A person's own requests are not held to this.
+
 ## What is not proven
 
 - No third-party application has been updated on a real Windows computer through this. The
@@ -130,8 +151,9 @@ stacks only).
   and the Authenticode check has not run on Windows.
 - That each application's inventoried DisplayVersion equals its winget package version is a
   reading of the manifests, not a device observation.
-- Auto-approval in the sense other products use it (the signer approving third-party updates by
-  itself under a policy approved once) is not built: it needs a signed third-party policy
-  document on the approval signer (`pm.third-party-signed-policy`).
+- The policy approved once on the signer, the curated version feed, the signer's TUF check and
+  the agent's *older than installed* refusal have run only in simulation: a synthetic update
+  repository from `rem0te-release`, the signer and the agent's executor with a stub winget. No
+  release owner has published a real feed, and no signer in production has pinned a root.
 - Twelve applications. Others can be deployed from the winget catalog (software deployment) but
   are not tracked here.

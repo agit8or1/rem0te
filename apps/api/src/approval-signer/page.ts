@@ -10,6 +10,7 @@ import { APPROVALS_REQUIRED } from '../actions/catalog';
 import { limitsInWords, remediationTaskInWords, ruleRisk, scopeInWords, triggerInWords, type RemediationDoc } from '../actions/remediation-rule';
 import { PHASES, PHASE_WORD, describeWindow } from '../linux-maintenance/schedule';
 import type { LinuxScheduleDoc } from '../actions/linux-schedule-doc';
+import type { TpPolicyDoc } from '../actions/third-party-policy-doc';
 import { RESTART_WINDOW_DELAY_MINUTES, SKIP_GRACE_MINUTES, automationNextOccurrences, offlineInWords, recurrenceInWords, recurrenceKind, taskInWords, type AutomationDoc } from '../actions/automation-policy';
 
 /**
@@ -393,6 +394,10 @@ export function renderAutomationApprovalPage(v: AutomationView, nonce: string): 
   // 0.311 (§316): a Proxmox VE discovery schedule: read only, never direct, two approvers.
   const what = t.kind === 'pve_discover'
     ? `${esc(taskInWords(t))}<br><span class="mut">The only Linux worker action a standing schedule may sign. Each run reads the node and its cluster and changes nothing; this schedule always needs two approvers, also for a customer in direct mode. Revoke it to stop every later run.</span>`
+    : t.kind === 'script' && t.script.targetOs === 'linux'
+    // 0.315.2 (§326): a Linux script schedule: POSIX sh as root, no arguments, one computer, never direct.
+    ? `${esc(taskInWords(t))}<br><span class="mut">A POSIX sh script run as root on one Linux computer through its management worker, its bytes on <code>/bin/sh -s</code>, with no arguments. Allowlist entry <code>${esc(t.script.allowlistId)}</code>, content SHA-256 <code>${esc(t.script.contentSha256)}</code>. This schedule always needs two approvers, also for a customer in direct mode. Removing the script from the allowlist or revoking this schedule stops every later run.</span>`
+      + (v.scriptContent === null ? '<br><strong>The allowlist entry is not on this signer: nothing can be signed.</strong>' : `<details><summary>The script (${esc(t.script.contentBytes)} bytes)</summary><pre>${esc(v.scriptContent)}</pre></details>`)
     : t.kind === 'script'
     ? `${esc(taskInWords(t))}<br><span class="mut">Library script, allowlist entry <code>${esc(t.script.allowlistId)}</code>, content SHA-256 <code>${esc(t.script.contentSha256)}</code>. Removing it from the allowlist stops every later run.</span>`
       + (v.scriptContent === null ? '<br><strong>The allowlist entry is not on this signer: nothing can be signed.</strong>' : `<details><summary>The script (${esc(t.script.contentBytes)} bytes)</summary><pre>${esc(v.scriptContent)}</pre></details>`)
@@ -650,4 +655,53 @@ ${v.status === 'AWAITING_APPROVAL' ? `
 <p><button class="primary" id="approve">Approve with passkey</button><button id="reject">Reject</button></p>` : ''}
 <div id="msg" role="status"></div>
 ${decideScript(nonce, `/approve/linux-schedule/${v.scheduleId}`, 'maintenance schedule')}</body></html>`;
+}
+
+/** 0.317 (§328): what the approval page of a curated third-party update policy reads. */
+export interface ThirdPartyView {
+  policyId: string; status: string; digest: string; doc: TpPolicyDoc;
+  decisions: { name: string; role: string; decision: string; at: string }[];
+  revokedAt: string | null; revokeReason: string | null; signedPlans: number;
+}
+
+export function renderThirdPartyApprovalPage(v: ThirdPartyView, nonce: string): string {
+  const d = v.doc;
+  const row = (k: string, val: string) => `<tr><th>${esc(k)}</th><td>${val}</td></tr>`;
+  const fmt = (iso: string) => `${esc(new Date(iso).toUTCString())}`;
+  const rings = d.rings.map((r, i) => `Ring ${i}: ${r.map((c) => esc(c.hostname)).join(', ')}${i > 0 && d.ringDays ? ` <span class="mut">(${esc(i * d.ringDays)} more day${i * d.ringDays === 1 ? '' : 's'})</span>` : ''}`).join('<br>');
+  const apps = d.apps.map((a) => `<code>${esc(a.id)}</code> <span class="mut">— ${a.afterDays ? `${esc(a.afterDays)} day${a.afterDays === 1 ? '' : 's'} after this signer first sees a version` : 'as soon as this signer sees a version'}</span>`).join('<br>');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Approve third-party update policy: ${esc(d.name)}</title>
+<style nonce="${nonce}">${STYLE}</style></head><body>
+<p class="mut">Rem0te approval — this page is served by the approval signer, not the portal.</p>
+<h1>Third-party update policy: ${esc(d.name)}</h1>
+<p>Approve this once, and this signer itself signs each update of the applications below on the devices below, inside the window and ring order below, with your approvals as the plan's. Nobody is asked again for those plans. Everything else still waits for its approvers.</p>
+<div class="warn"><strong>Before you approve</strong><ul>
+<li>The version and installer SHA-256 of every update come from the curated version feed the release owner signs into the update repository, which this signer verifies itself from its own pinned root. The portal cannot choose them: a plan naming any other version, hash, detection rule or manifest is refused.</li>
+<li>With no verified feed, or an expired one, nothing is signed under this policy, and the portal's requests wait for approvers as before.</li>
+<li>Each device refuses an update older than the version it already has, and reports it as refused.</li>
+<li>Installers can close running copies of the program. These updates never restart a computer.</li>
+<li>A change to the applications, devices, days or window is a new document, approved again; the portal revokes this one when it proposes the change.</li>
+</ul></div>
+<table>
+${row('Customer', esc(d.businessName))}
+${row('Applications', apps)}
+${row('Rings', rings)}
+${row('Window', esc(describePolicyWindow(d.window)))}
+${row('Expires', esc(expiryMsOf(d) === Infinity ? 'never (until revoked)' : d.expiresAt ?? 'unreadable (treated as expired)'))}
+${row('Portal revision', esc(d.revision))}
+${row('Proposed by', `${esc(d.createdBy.name)} <span class="mut">(cannot approve it)</span>`)}
+${row('Reason', esc(d.reason))}
+${row('Needs', `${APPROVALS_REQUIRED.high} approvers, other than the person who proposed it, plus customer sign-off where this business requires it`)}
+${row('Policy digest', `<code>${esc(v.digest)}</code>`)}
+${row('Status', `<strong id="status">${esc(v.status.replace(/_/g, ' ').toLowerCase())}</strong>${v.revokedAt ? ` — revoked ${fmt(v.revokedAt)}: ${esc(v.revokeReason ?? '')}` : ''}`)}
+${row('Plans signed under it', esc(v.signedPlans))}
+${row('Decisions', v.decisions.length ? v.decisions.map((x) => `${esc(x.name)} — ${esc(x.decision)} as ${esc(x.role)}, ${fmt(x.at)}`).join('<br>') : '<span class="mut">none yet</span>')}
+</table>
+${v.status === 'AWAITING_APPROVAL' ? `
+<p>Deciding asks for your passkey. Your decision is bound to the digest above and to nothing else.</p>
+<label>Decide as <select id="role"><option value="approver">approver</option><option value="customer">customer sign-off</option></select></label>
+<p><button class="primary" id="approve">Approve with passkey</button><button id="reject">Reject</button></p>` : ''}
+<div id="msg" role="status"></div>
+${decideScript(nonce, `/approve/third-party/${v.policyId}`, 'third-party policy')}</body></html>`;
 }

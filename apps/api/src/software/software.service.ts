@@ -60,6 +60,30 @@ type Job = ActionJob & { targets: ActionTarget[] };
 type Ep = NonNullable<Awaited<ReturnType<ActionsService['endpointFor']>>>;
 export interface Availability { possible: boolean; reason: string | null; fix: string | null; warning: string | null }
 
+/**
+ * 0.317 (§328): a curated update asked for under a third-party policy: the
+ * policy the signer holds, the version's deployment and ring, and the exact
+ * window (inside the policy's). The signer decides it; nothing here does.
+ */
+export interface TpPlanContext { policyId: string; digest: string; policyName: string; deploymentId: string; ring: number; rings: number; window: { notBefore: Date; notAfter: Date } }
+
+/**
+ * 0.317 (§328): what a plan under a third-party policy carries instead: the
+ * policy's window, the policy and the version's ring of its deployment in
+ * the signed display (the signer checks both), and the signer's route for it.
+ */
+function thirdPartyPlanParts(tp: TpPlanContext, d: Pick<SoftwareDeployment, 'name' | 'display'>) {
+  return {
+    window: tp.window,
+    display: {
+      updates: [], deployment: { id: tp.deploymentId, name: d.name.slice(0, 120), ring: tp.ring, rings: tp.rings },
+      policy: { id: tp.policyId, name: tp.policyName.slice(0, 120), digest: tp.digest },
+      software: d.display as unknown as NonNullable<NonNullable<Parameters<ActionsService['createPlan']>[1]['display']>['software']>,
+    },
+    underPolicy: { policyId: tp.policyId, digest: tp.digest, evidence: null, kind: 'third_party' as const },
+  };
+}
+
 /** A bulk add reads this many manifests at once: 25 one at a time could take minutes at the 10-second fetch bound. */
 const BULK_CONCURRENCY = 4;
 type BulkResult =
@@ -392,7 +416,7 @@ export class SoftwareService {
   }
 
   /** "Install" / "Uninstall" on one computer: a one-computer deployment, one ring, the usual two approvals. */
-  async single(actor: ActorContext, endpointId: string, entryId: string, operation: string, raw: unknown, freshMethod?: string | null) {
+  async single(actor: ActorContext, endpointId: string, entryId: string, operation: string, raw: unknown, freshMethod?: string | null, internal?: { thirdParty?: TpPlanContext }) {
     if (operation !== 'install' && operation !== 'uninstall') throw new NotFoundException();
     const p = SingleDto.safeParse(raw);
     if (!p.success) bad(p.error);
@@ -405,9 +429,10 @@ export class SoftwareService {
     const st = await this.availability(actor, ep, ACTIONS[operation]);
     if (!st.possible) throw new ConflictException({ code: 'SOFTWARE_NOT_POSSIBLE', message: st.reason, fix: st.fix });
     const e = await this.entry(actor, entryId);
-    await this.actions.assertDirectFresh(ep.customerId, freshMethod);
+    // 0.317 (§328): a plan under a third-party policy was decided when the policy was approved (as a Windows patch policy's ring).
+    if (!internal?.thirdParty) await this.actions.assertDirectFresh(ep.customerId, freshMethod);
     const d = await this.build(actor, { entryId: e.id, operation, rings: [[endpointId]], soakHours: 0, failureThreshold: 0, windowHours: p.data.windowHours, name: `${operation === 'install' ? 'Install' : 'Uninstall'} ${e.name} on ${(ep.hostname ?? ep.name).slice(0, 60)}`.slice(0, 120) }, true);
-    return this.requestRing(actor, d.id, 0, { reason: p.data.reason, startsInMinutes: p.data.startsInMinutes, ...(p.data.schedule ? { schedule: p.data.schedule } : {}) }, freshMethod);
+    return this.requestRing(actor, d.id, 0, { reason: p.data.reason, startsInMinutes: p.data.startsInMinutes, ...(p.data.schedule ? { schedule: p.data.schedule } : {}) }, freshMethod, internal);
   }
 
   // ── The winget catalog: search, add, one-click install (0.41) ──────────────
@@ -777,7 +802,7 @@ export class SoftwareService {
    */
   async curatedUpdate(
     actor: ActorContext, endpointId: string, cur: CuratedEntry, version: string,
-    o: { reason: string | null; windowHours: number; freshMethod: string | null; standing?: boolean; schedule?: z.infer<typeof SingleDto>['schedule'] },
+    o: { reason: string | null; windowHours: number; freshMethod: string | null; standing?: boolean; schedule?: z.infer<typeof SingleDto>['schedule']; thirdParty?: TpPlanContext },
   ) {
     // 0.186 (§176, R01): computers:view (the route's) from the grant on this computer; the request itself is evaluateAction's.
     await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
@@ -792,12 +817,15 @@ export class SoftwareService {
     const st = await this.availability(actor, ep, SOFTWARE_INSTALL);
     if (!st.possible) throw new ConflictException({ code: 'SOFTWARE_NOT_POSSIBLE', message: st.reason, fix: st.fix });
     // Direct mode signs at admission with no person: a standing (automatic) request has no fresh sign-in, so it is refused here (§58).
-    await this.actions.assertDirectFresh(ep.customerId, o.freshMethod);
+    // 0.317 (§328): except under a third-party policy, decided when the policy was approved or activated, as a Windows patch policy's ring.
+    if (!o.thirdParty) await this.actions.assertDirectFresh(ep.customerId, o.freshMethod);
     const inv = await this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { osArch: true } });
     const r = await this.resolveWinget(cur.wingetId, version, archOf(inv?.osArch), cur);
     const w = await this.wingetEntry(actor, ep.customerId, r, o.freshMethod, o.standing ? 'third_party_auto' : 'third_party', o.standing === true);
-    const why = `Update ${cur.name} to ${r.version} (third-party patching${o.standing ? ', requested automatically' : ''})`;
-    const out = await this.single(actor, endpointId, w.entry.id, 'install', { reason: (o.reason ?? why).slice(0, 400), windowHours: o.windowHours, ...(o.schedule ? { schedule: o.schedule } : {}) }, o.freshMethod);
+    const why = o.thirdParty
+      ? `Update ${cur.name} to ${r.version} (third-party policy "${o.thirdParty.policyName}", ring ${o.thirdParty.ring}; version and hash from the signed curated version feed)`
+      : `Update ${cur.name} to ${r.version} (third-party patching${o.standing ? ', requested automatically' : ''})`;
+    const out = await this.single(actor, endpointId, w.entry.id, 'install', { reason: (o.reason ?? why).slice(0, 400), windowHours: o.windowHours, ...(o.schedule ? { schedule: o.schedule } : {}) }, o.freshMethod, o.thirdParty ? { thirdParty: o.thirdParty } : undefined);
     return { ...out, curated: { id: cur.id, validation: cur.validation.state, signers: cur.authenticode.signers }, entry: { id: w.entry.id, change: w.change, packageId: r.packageId, version: r.version, name: r.name }, installer: r.installer };
   }
 
@@ -815,6 +843,53 @@ export class SoftwareService {
 
   /** 0.264 (§267): when the winget index was last read, and its last error, for the third-party view. */
   async indexStatus() { const st = await this.index.status(); return { refreshedAt: st.refreshedAt, lastError: st.lastError }; }
+
+  /**
+   * 0.317 (§328, pm.third-party-signed-policy): a curated version feed to
+   * propose to the release owner, from this server's winget index and each
+   * version's winget-pkgs manifest: the installer each device architecture
+   * would get (the one-click rule), its SHA-256, the manifest's SHA-256 and the
+   * catalog's detection rule. Only a proposal: nothing here is trusted by the
+   * approval signer until the release owner checks it and signs it into the
+   * update repository on the release machine (docs/update-signing.md), and
+   * rem0te-release refuses anything outside the curated catalog. Reads only.
+   */
+  async curatedFeedProposal(sequence: number, now: Date, days: number) {
+    const c = this.curatedOrThrow();
+    const latest = await this.curatedLatest(c.entries);
+    const apps: Record<string, unknown>[] = [];
+    const skipped: { id: string; reason: string }[] = [];
+    for (const cur of c.entries) {
+      const v = latest.get(cur.id)?.version ?? null;
+      if (!v || !SOFTWARE_VERSION_RE.test(v)) { skipped.push({ id: cur.id, reason: 'The winget index this server holds names no installable version.' }); continue; }
+      let f;
+      try { f = await fetchInstallerManifest(cur.wingetId, v); } catch (e) { skipped.push({ id: cur.id, reason: `The winget-pkgs manifest for ${v} could not be read: ${((e as HttpException).getResponse?.() as { message?: string } | undefined)?.message ?? (e as Error).message}`.slice(0, 300) }); continue; }
+      const installers: { architecture: Arch; sha256: string; url?: string }[] = [];
+      const versions = new Set<string>();
+      for (const arch of ['x64', 'x86', 'arm64'] as Arch[]) {
+        const sel = autoSelectInstaller(f.manifest, arch);
+        if (!sel.ok || !sel.installer.installerSha256) continue;
+        const det = curatedDetection(cur, sel.installer, v);
+        if (!det) continue;
+        versions.add(det.version);
+        const url = sel.installer.installerUrl && /^https:\/\//.test(sel.installer.installerUrl) && sel.installer.installerUrl.length <= 500 ? sel.installer.installerUrl : undefined;
+        installers.push({ architecture: arch, sha256: sel.installer.installerSha256.toLowerCase(), ...(url ? { url } : {}) });
+      }
+      if (!installers.length) { skipped.push({ id: cur.id, reason: `${v}'s manifest has no machine-scope installer this catalog's rule can verify.` }); continue; }
+      if (versions.size !== 1) { skipped.push({ id: cur.id, reason: `${v}'s installers register different versions; the feed names one per application.` }); continue; }
+      const d = cur.detection;
+      apps.push({
+        id: cur.id, wingetId: cur.wingetId, version: v, detectionVersion: [...versions][0], manifestSha256: f.sha256,
+        detection: d.kind === 'display_name' ? { kind: d.kind, name: d.name, match: d.match } : { kind: d.kind, key: d.key },
+        installers,
+      });
+    }
+    const feed = {
+      schema: 'rem0te-curated-versions/1', sequence, issuedAt: new Date(Math.floor(now.getTime() / 1000) * 1000).toISOString().replace('.000Z', 'Z'),
+      expiresAt: new Date(Math.floor(now.getTime() / 1000) * 1000 + days * 86_400_000).toISOString().replace('.000Z', 'Z'), catalogVersion: c.catalogVersion, apps,
+    };
+    return { feed, skipped };
+  }
 
   /** 0.264 (§267): the curated catalog for ThirdPartyPatchingService, refused whole when malformed. */
   curatedEntries(): CuratedEntry[] { return this.curatedOrThrow().entries; }
@@ -1026,7 +1101,7 @@ export class SoftwareService {
    * as they were when it was made; if the catalog entry has since changed or
    * been archived, no further ring is requested.
    */
-  async requestRing(actor: ActorContext, id: string, ring: number, raw: unknown, freshMethod?: string | null) {
+  async requestRing(actor: ActorContext, id: string, ring: number, raw: unknown, freshMethod?: string | null, internal?: { thirdParty?: TpPlanContext }) {
     const p = RequestRingDto.safeParse(raw);
     if (!p.success) bad(p.error);
     const dto = p.data;
@@ -1065,6 +1140,8 @@ export class SoftwareService {
         updates: [], deployment: { id: d.id, name: d.name.slice(0, 120), ring, rings: (d.rings as unknown as Ring[]).length },
         software: d.display as unknown as NonNullable<NonNullable<Parameters<ActionsService['createPlan']>[1]['display']>['software']>,
       },
+      // 0.317 (§328): under a third-party policy: its window, display and signer route.
+      ...(internal?.thirdParty ? thirdPartyPlanParts(internal.thirdParty, d) : {}),
       softwareDeployment: { id: d.id, ring },
       freshMethod,
     });

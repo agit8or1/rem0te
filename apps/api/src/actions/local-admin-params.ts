@@ -42,5 +42,22 @@ export const RustdeskRotateParams = z.object({
   escrowKid: z.string().regex(/^[0-9a-f]{16}$/),
 }).strict().refine((p) => createHash('sha256').update(Buffer.from(p.escrowKey, 'base64url')).digest('hex').slice(0, 16) === p.escrowKid, 'escrowKid names escrowKey');
 export type RustdeskRotateParams = z.infer<typeof RustdeskRotateParams>;
+/**
+ * 0.315.1 (ra.linux-reinstall; changed in 0.315.1 at the owner's decision of
+ * 2026-12-28): linux.rustdesk.reinstall@1's parameters, closed. The RustDesk
+ * version and each architecture's package SHA-256 exactly as the signed
+ * release's posix/rustdesk.txt says them (§207; the worker reads that file
+ * again through the signed chain and refuses a plan that differs), and the
+ * escrow key the new password is sealed to. No URL and no path. Keep in step
+ * with internal/action/linuxrustdeskreinstall.go.
+ */
+const PkgDigest = z.union([z.string().regex(/^[0-9a-f]{64}$/), z.literal('')]);
+export const RustdeskReinstallParams = z.object({
+  version: z.string().regex(/^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/),
+  sha256: z.object({ x86_64: PkgDigest, aarch64: PkgDigest }).strict().refine((s) => s.x86_64 !== '' || s.aarch64 !== '', 'a package digest'),
+  escrowKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  escrowKid: z.string().regex(/^[0-9a-f]{16}$/),
+}).strict().refine((p) => createHash('sha256').update(Buffer.from(p.escrowKey, 'base64url')).digest('hex').slice(0, 16) === p.escrowKid, 'escrowKid names escrowKey');
+export type RustdeskReinstallParams = z.infer<typeof RustdeskReinstallParams>;
 /** The label the escrow's associated data names (linuxrustdesk.go RustdeskEscrowAccount). */
 export const RUSTDESK_ESCROW_ACCOUNT = 'rustdesk:permanent';

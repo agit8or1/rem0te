@@ -3153,7 +3153,12 @@ async function eventLogSearchUi(browser, f, vp, theme, label) {
     await go(page, '/event-logs');
     const st = page.getByTestId('els-statement');
     await st.waitFor({ timeout: 20_000 }).catch(() => {});
-    check(/does not collect whole event logs/.test(await st.innerText().catch(() => '')), `${label}: the page draws the server's statement of what is (and is not) searched`, await st.innerText().catch(() => '(missing)'));
+    check(/cannot be found here/.test(await st.innerText().catch(() => '')), `${label}: the page draws the server's statement of what is (and is not) searched`, await st.innerText().catch(() => '(missing)'));
+    // 0.316 (§327): the customer's event log collection card sits above the search; the owner has the form.
+    const elc = page.getByTestId('elc');
+    await elc.waitFor({ timeout: 15_000 }).catch(() => {});
+    check(/Event log collection for/.test(await elc.innerText().catch(() => '')) && await page.getByTestId('elc-save').count() === 1 && await page.getByTestId('elc-stats').count() === 1,
+      `${label}: the customer's event log collection card is drawn with its numbers and the owner's form`, (await elc.innerText().catch(() => '(missing)')).slice(0, 300));
     const rows = page.getByTestId('els-row');
     await rows.first().waitFor({ timeout: 15_000 }).catch(() => {});
     const seen = await rows.evaluateAll((els) => els.map((el) => ({ ep: el.dataset.endpoint, id: el.dataset.eventId, src: el.dataset.source, text: el.textContent })));

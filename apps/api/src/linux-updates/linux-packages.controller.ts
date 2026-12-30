@@ -8,6 +8,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval, StepUp } from '../common/decorators/route-controls.decorator';
 import { LinuxPackagesService } from './linux-packages.service';
+import { LinuxSoftwareService } from './linux-software.service';
 
 /**
  * The Linux package actions (0.259, §261): scan, refresh, preview, download,
@@ -24,7 +25,7 @@ import { LinuxPackagesService } from './linux-packages.service';
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class LinuxPackagesController {
-  constructor(private readonly svc: LinuxPackagesService, private readonly stepUp: StepUpService) {}
+  constructor(private readonly svc: LinuxPackagesService, private readonly stepUp: StepUpService, private readonly sw: LinuxSoftwareService) {}
 
   /** Direct mode (0.40) needs a fresh sign-in; ActionsService.createPlan checks it. */
   private fresh(req: Request): string | null {
@@ -63,6 +64,13 @@ export class LinuxPackagesController {
   @RateLimit(10)
   async preview(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
     return { success: true, data: await this.svc.preview(actor, id, body, this.fresh(req)) };
+  }
+
+  /** 0.315 (pm.linux-new-package-install): install or remove one package at its exact edition; two approvers on the signer. */
+  @Post('endpoints/:id/linux-packages/software')
+  @RateLimit(10)
+  async software(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
+    return { success: true, data: await this.sw.request(actor, id, body, this.fresh(req)) };
   }
 
   @ObjectScope('customer', 'endpoint', 'owner')

@@ -78,6 +78,14 @@ func (o Ops) Sleep(d time.Duration) { time.Sleep(d) }
 // LinuxRustdesk (0.309, §313): the allowlisted rustdesk and its one argv.
 func (o Ops) RustdeskInstalled() bool { return linuxpkg.HasTool(o.Sys, linuxpkg.ToolRustdesk) }
 
+// InstallRustdeskDeb is linux.rustdesk.reinstall's install of the verified
+// package (0.315.1, ra.linux-reinstall): linuxpkg's fixed APT argv.
+func (o Ops) InstallRustdeskDeb(path, version string) (string, error) {
+	c, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	return linuxpkg.InstallRustdeskDeb(c, o.Sys, o.Run, path, version)
+}
+
 func (o Ops) SetRustdeskPassword(pw []byte) error {
 	c, cancel := ctx()
 	defer cancel()

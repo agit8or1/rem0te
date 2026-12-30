@@ -451,6 +451,8 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       download: 'service',
       verify: 'service',
       retry: 'service',
+      // 0.315.0 (pm.linux-new-package-install, §324): LinuxSoftwareService checks scope (assertEndpointInScope, computers:view) and the request is a plan createPlan makes.
+      software: 'service',
     },
   },
   LinuxMaintenanceController: {
@@ -1063,6 +1065,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
       workerPoll: 'device',
       // 0.240 (§236): the signed Windows agent's last report after `uninstall`.
       agentRemoved: 'device',
+      // 0.316 (§327): a collected event log batch, by the same device secret.
+      eventCollect: 'device',
     },
   },
   HealthController: {

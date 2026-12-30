@@ -67,9 +67,9 @@ function argumentsFrom(decls: ScriptParameter[], raw: Record<string, string | bo
 
 interface ScriptRow { id: string; name: string; approved: { version: number } | null }
 interface EntryRow { id: string; name: string; version: string; packageId: string; archivedAt: string | null }
-interface Ep { id: string; name: string; hostname?: string | null }
+interface Ep { id: string; name: string; hostname?: string | null; platform?: string | null }
 interface Group { id: string; name: string; business: { id: string } | null; kind: 'static' | 'rule'; members: number | null }
-type Readiness = { version: { id: string; parameters: ScriptParameter[] }; timeouts: number[]; you: { canRun: boolean }; allowlist: { status: string } | null };
+type Readiness = { version: { id: string; parameters: ScriptParameter[]; targetOs?: 'windows' | 'linux' }; timeouts: number[]; you: { canRun: boolean }; allowlist: { status: string } | null };
 type Prior = { id: string; name: string; status: string; businessId: string; document: { name: string; task: { kind: 'script'; params: { scriptVersionId: string; parameters: Record<string, ScriptArgument>; timeoutMinutes: number } } | { kind: 'software'; operation: 'install' | 'uninstall'; display: { entryId: string } }; targets: { kind: 'computers'; computers: { endpointId: string }[] } | { kind: 'group'; groupId: string; maxTargets: number }; recurrence: Record<string, unknown>; offline: AutomationOfflineInput; maxRunsPerOccurrence: number } };
 
 export default function NewSchedulePage() {
@@ -151,6 +151,8 @@ export default function NewSchedulePage() {
     queryKey: ['script-run', versionId], enabled: kind === 'script' && !!versionId,
     queryFn: () => scriptRunsApi.readiness(versionId).then((r) => r.data.data as Readiness), retry: false,
   });
+  // 0.315.2 (sc.linux-automation, §326): a Linux (POSIX sh) script runs on one Linux device, with two approvers always.
+  const linuxScript = kind === 'script' && readiness.data?.version.targetOs === 'linux';
   const entries = useQuery({
     queryKey: ['software-catalog', business, false], enabled: !!business && kind === 'software',
     queryFn: () => softwareApi.list(business).then((r) => ((r.data.data as { entries: EntryRow[] }).entries ?? []).filter((e) => !e.archivedAt)), retry: false,
@@ -178,10 +180,11 @@ export default function NewSchedulePage() {
     : kind === 'script' && !versionId ? 'Choose an approved script.' : kind === 'script' && readiness.data && !readiness.data.you.canRun ? 'This script is not on the approval signer\'s allowlist (or you cannot run it).'
     : kind === 'script' && argProblem ? argProblem : kind === 'software' && !entryId ? 'Choose a catalog package.'
     : targetKind === 'computers' && !ids.length ? 'Choose at least one device.' : targetKind === 'group' && !groupId ? 'Choose a device group.'
+    : linuxScript && (targetKind !== 'computers' || ids.length !== 1) ? 'A Linux script schedule names exactly one Linux device.'
     : !recurrence ? 'Finish the schedule.' : !expiryReady(expiry) ? 'An expiry is 1 to 90 days.' : null;
 
   // 0.172: the catalog action a run of this task is.
-  const previewAction = kind === 'script' ? 'windows.script.run' : operation === 'install' ? 'windows.software.install' : 'windows.software.uninstall';
+  const previewAction = kind === 'script' ? (linuxScript ? 'linux.script.run' : 'windows.script.run') : operation === 'install' ? 'windows.software.install' : 'windows.software.uninstall';
   const pickedScript = scripts.data?.find((x) => x.id === scriptId);
   const pickedEntry = entries.data?.find((x) => x.id === entryId);
   const review = scheduleReview({
@@ -204,7 +207,7 @@ export default function NewSchedulePage() {
   });
 
   if (!can(CAP.COMPUTERS_VIEW)) return permissionGate(permsLoading, false) === 'checking' ? <div className="p-6"><PermissionChecking /></div> : <div className="p-6 text-sm text-muted-foreground">You need View devices to make a schedule.</div>;
-  const shown = (eps.data ?? []).filter((e) => !filter.trim() || `${e.name} ${e.hostname ?? ''}`.toLowerCase().includes(filter.toLowerCase()));
+  const shown = (eps.data ?? []).filter((e) => (kind !== 'script' || !readiness.data || /^linux/i.test(e.platform ?? '') === linuxScript) && (!filter.trim() || `${e.name} ${e.hostname ?? ''}`.toLowerCase().includes(filter.toLowerCase())));
   return (
     <div className="space-y-4 p-4 sm:p-6 max-w-4xl">
       <PageHeader title={q.supersedes ? 'Revise a schedule' : 'New schedule'} description={direct ? 'What runs, where, when, and what happens to a device that is offline. Direct mode is on for this customer: it is active as soon as you save it.' : 'What runs, where, when, and what happens to a device that is offline. Two approvers approve it once on the approval signer.'} />

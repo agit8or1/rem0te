@@ -111,9 +111,11 @@ export interface JobRecord {
  * `kind: 'enrol'` (0.220, §215) an approver creating a passkey on this
  * process's page, `jobId` the invite; `kind: 'remediation'` (0.266, §269) a
  * remediation rule decision, `jobId` the rule's id; `kind: 'linux-schedule'`
- * (0.304) a Linux maintenance schedule decision, `jobId` the schedule's id.
+ * (0.304) a Linux maintenance schedule decision, `jobId` the schedule's id;
+ * `kind: 'third-party'` (0.317, §328) a curated third-party update policy
+ * decision, `jobId` the policy's id.
  */
-export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation' | 'review' | 'enrol' | 'remediation' | 'linux-schedule'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
+export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation' | 'review' | 'enrol' | 'remediation' | 'linux-schedule' | 'third-party'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
 
 export class Refused extends Error { constructor(public code: string, msg?: string) { super(msg ?? code); } }
 

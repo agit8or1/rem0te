@@ -30,6 +30,7 @@ import { isLinuxPlatform, isMacPlatform } from '../common/platform';
 import { reportedLinuxActions } from '../actions/linux-worker';
 import { SessionEventsService } from '../sessions/session-events.service';
 import { UpdateRolloutService } from '../admin/update-rollout.service';
+import { EventCollectionService } from '../event-log-collection/event-collection.service';
 import { MonitoringService } from '../monitoring/monitoring.service';
 import { DiagnosticsCatalogService } from '../diagnostics-catalog/diagnostics-catalog.service';
 import { ContainmentService } from '../containment/containment.service';
@@ -100,6 +101,7 @@ export class EnrollmentService {
     private readonly agentAuto: AgentAutoUpdateService,
     private readonly msa: MsaService,
     private readonly remoteHealth: RemoteHealthService,
+    private readonly eventCollection: EventCollectionService,
   ) {
     const rawKey = this.config.get<string>('ENCRYPTION_KEY');
     if (!rawKey || !/^[0-9a-fA-F]{64}$/.test(rawKey) || rawKey.toLowerCase() === '0'.repeat(64)) {
@@ -1466,6 +1468,18 @@ export class EnrollmentService {
       }
     }
 
+    // Event log collection (0.316, §327): which logs and levels to forward and
+    // where this device read up to, only while its customer's policy is on.
+    // Authenticated heartbeats only; best-effort like monitoring.
+    let eventCollect: Awaited<ReturnType<EventCollectionService['forHeartbeat']>> = null;
+    if (authenticated) {
+      try {
+        eventCollect = await this.eventCollection.forHeartbeat(node.endpointId);
+      } catch (e) {
+        this.logger.warn(`Event collection step failed for endpoint ${node.endpointId}: ${String(e)}`);
+      }
+    }
+
     // Diagnostics catalog (0.31): runs staged for this machine, as catalog
     // keys only. Authenticated heartbeats only, and best-effort like the rest.
     let diagnostics: { id: string; key: string; params?: unknown }[] = [];
@@ -1595,6 +1609,8 @@ export class EnrollmentService {
       ...(msaPoll ? { msaPoll: true } : {}),
       ...(remotePoll ? { remotePoll: true } : {}),
       monitor,
+      // 0.316 (§327): present only while the customer collects (older agents never see it).
+      ...(eventCollect ? { eventCollect } : {}),
       diagnostics,
       chat,
       // The tray (0.36): a standard computer whose tray key is missing or not
@@ -1778,6 +1794,25 @@ export class EnrollmentService {
       throw new UnauthorizedException('This device is not recognised');
     }
     return this.monitoring.ingestReport(node.endpointId, { services: dto.services, events: dto.events });
+  }
+
+  /**
+   * The agent's collected event log batch (0.316, §327). Device secret
+   * required, exactly as for a monitor report: without it anyone who knows a
+   * RustDesk ID could write event records into a customer's search. What is
+   * kept, and whether anything is, is the customer's policy
+   * (EventCollectionService.ingest): a device cannot turn collection on.
+   */
+  async eventCollect(dto: { rustdeskId: string; agentSecret: string; events: unknown[] }) {
+    const node = await this.prisma.rustdeskNode.findUnique({
+      where: { rustdeskId: dto.rustdeskId },
+      select: { id: true, tenantId: true, endpointId: true, agentSecretHash: true },
+    });
+    if (!node?.agentSecretHash || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'event_collect_unauthenticated');
+      throw new UnauthorizedException('This device is not recognised');
+    }
+    return this.eventCollection.ingest(node.endpointId, dto.events);
   }
 
   /**

@@ -23,9 +23,8 @@ ClientSt0r ([below](#the-device-pages-ai-summary-034)): **rem0te holds no model-
 | The inference gateway (`POST /api/integration/v1/inference`) | Running the job durably, checking every model output, signing results |
 | Receiving events (`POST /api/integration/v1/events`) | `GET /capabilities`, `POST /jobs`, `GET /jobs/{id}`, `GET /jobs/{id}/events` |
 
-rem0te never receives a provider key. It asks the gateway for a *profile* (for example `triage-fast`), and
-ClientSt0r decides which model and key that means. There is no model-provider SDK, endpoint or key variable in
-rem0te's API at all (`check-security-invariants.mjs` §41); an `ANTHROPIC_API_KEY` left in `api.env` from before
+rem0te never receives a provider key: it asks the gateway for a *profile* (for example `triage-fast`), and
+ClientSt0r decides the model and key. There is no model-provider SDK, endpoint or key variable in rem0te's API (`check-security-invariants.mjs` §41); an `ANTHROPIC_API_KEY` left in `api.env` from before
 0.34 is ignored and can be deleted.
 
 ## Credentials stay on rem0te's side (0.288)
@@ -54,10 +53,9 @@ build, uptime, memory and system-disk headroom, pending updates and reboot-requi
 gateway once per profile; return a signed result.
 
 **Cannot:** run a shell or any command, fetch any URL except the two in the peers file, open a remote session,
-issue a launcher token, queue an endpoint command, reveal a credential, or approve anything. (Proposing a
-catalog action, below, is a separate route, and it can't approve anything either.) The worker
-process does not load the modules that do those things, and `scripts/check-security-invariants.mjs` fails
-CI if that changes.
+issue a launcher token, queue an endpoint command, reveal a credential, or approve anything (proposing a catalog
+action, below, is a separate route that cannot approve either). The worker process does not load the modules that
+do those things, and `scripts/check-security-invariants.mjs` fails CI if that changes.
 
 IP and MAC addresses, serial numbers, the logged-on user and the domain are **never** sent to the gateway.
 A device-reported computer name is reduced to a plain character set first.
@@ -107,13 +105,12 @@ technician delegation tokens — and gives you only the public halves.
 ```
 
 Add `INTEGRATION_PEERS_FILE=/etc/reboot-remote/integration/peers.json` to `/etc/reboot-remote/api.env`. URLs
-must be `https` (plain `http` is accepted only for loopback, for the lab simulator) and may carry no
-credentials, query or fragment. The file is read once at start: restart the API and the worker after editing it.
-`capabilitiesUrl` is optional (0.34) and is only used for the [device summary](#the-device-pages-ai-summary-034);
-without it that summary stays off.
+must be `https` (plain `http` only for loopback, for the lab simulator), with no credentials, query or fragment.
+The file is read once at start: restart the API and the worker after editing it. `capabilitiesUrl` is optional
+(0.34), used only for the [device summary](#the-device-pages-ai-summary-034), which stays off without it.
 
-**Nothing in the portal can edit this file.** That is the point: a compromised database or Platform Admin
-account cannot add a peer, swap a key or redirect the worker.
+**Nothing in the portal can edit this file**, so a compromised database or Platform Admin account cannot add a
+peer, swap a key or redirect the worker.
 
 ### 2. Optional mTLS
 
@@ -137,13 +134,11 @@ integration.example.com {
 }
 ```
 
-Every other site must strip both headers — the shipped `deploy/caddy/Caddyfile` does, with
-`request_header -X-Client-Cert-Sha256` and `request_header -X-Rem0te-Mtls-Site`. Before 0.185 the
-fingerprint was taken from any proxied request, so on the ordinary site a client could send the pinned
-value itself and skip the certificate. A peer with pins and no marker configured is refused, never
-let through.
-
-and list the SHA-256 fingerprint(s) in `clientCertSha256`.
+Then list the SHA-256 fingerprint(s) in `clientCertSha256`. Every other site must strip both headers, as the
+shipped `deploy/caddy/Caddyfile` does (`request_header -X-Client-Cert-Sha256` and
+`request_header -X-Rem0te-Mtls-Site`). Before 0.185 the fingerprint was taken from any proxied request, so a client
+on the ordinary site could send the pinned value itself and skip the certificate. A peer with pins and no marker
+configured is refused, never let through.
 
 ### 3. The worker
 
@@ -157,8 +152,7 @@ For a single-box lab, `INTEGRATION_WORKER_INLINE=true` runs it inside the API pr
 **A ClientSt0r restart no longer ends queued jobs (0.154, R11).** A model run that fails with a transient
 `GATEWAY_UNREACHABLE` is retried with backoff (2 s, doubling to at most 60 s) until the job expires or the retry
 window ends: `INTEGRATION_TRANSIENT_RETRY_MS` in the worker's environment, default 30 minutes, at most 6 hours
-(anything that is not a plain number is the default). Before 0.154 the third attempt, about 13 s in, ended the job
-as `ALL_PROFILES_FAILED`.
+(anything that is not a plain number is the default).
 
 ### 4. Map organizations and technicians (Platform Admin, step-up)
 
@@ -201,9 +195,8 @@ as wording only), with the time its capabilities were last read:
 
 The reason in words stays under the badge. A badge is presentation: nothing else in Rem0te reads it.
 
-Nothing on the page changes anything. Peers are changed in the file and mappings through the routes above;
-that is deliberate, so a signed-in session cannot add a peer or swap its key. With no peers file the page says
-so in one line. The same page links every other integration (API keys, PSA, AI, Email, single sign-on,
+Nothing on the page changes anything: peers change in the file and mappings through the routes above, so a
+signed-in session cannot add a peer or swap its key. With no peers file the page says so in one line. The same page links every other integration (API keys, PSA, AI, Email, single sign-on,
 warranty, backups, mobile devices).
 
 The other direction, ClientSt0r *reading devices from* Rem0te, needs no peer: create an API key with the
@@ -231,10 +224,9 @@ Audit actions: `INTEGRATION_JOB_ACCEPTED`, `INTEGRATION_JOB_REJECTED`, `INTEGRAT
 
 ClientSt0r can **propose** a catalog action on one computer, today only `windows.service.start@1` with
 `{"service":"Spooler"}`. The 0.32 maintenance actions (service restart, restart schedule and cancel, log
-collection) are not offered to ClientSt0r and a proposal naming one is `ACTION_NOT_IN_CATALOG`: advertising them is a
-change to the ticket-rmm contract that has not been agreed. It can't approve, dispatch or run one. The proposal goes through the same path as the
-portal's own **Request approval** button, as the delegated technician, and it gets the same live access check
-and the same approval signer.
+collection) are not offered (advertising them is an unagreed contract change), so a proposal naming one is
+`ACTION_NOT_IN_CATALOG`. It can't approve, dispatch or run one. A proposal takes the path of the portal's own
+**Request approval** button, as the delegated technician, with the same live access check and approval signer.
 
 | Route | Delegation scope | What it does |
 |---|---|---|
@@ -246,15 +238,15 @@ signer is configured.
 
 **What is advertised is what is accepted (0.280).** An action is proposable only when it is allowed for
 ClientSt0r *and* requestable from one computer's Request path (`peerProposable` in `actions/catalog.ts`).
-`capabilities`, the proposal check and a revision 3 fix all read that one rule. From 0.26 to 0.279
-`windows.update.install@1` was listed, but the Request path refuses it (`ACTION_NOT_DIRECT`: updates are installed
-through a patch deployment), so every proposal for it failed. It is no longer listed, and a proposal naming it is
-answered `ACTION_NOT_IN_CATALOG` before anything else is looked up. A revision 3 fix naming it becomes a staff note
+`capabilities`, the proposal check and a revision 3 fix all read that one rule. `windows.update.install@1`
+(listed from 0.26 to 0.279, though the Request path refuses it: `ACTION_NOT_DIRECT`, updates are installed through
+a patch deployment) is no longer listed, and a proposal naming it is answered `ACTION_NOT_IN_CATALOG` before
+anything else is looked up. A revision 3 fix naming it becomes a staff note
 (a referral), as any fix whose action ClientSt0r may not propose does. Making update installs proposable through a
 one-computer patch deployment is proposal P25 in `INTEGRATION_COORDINATION.md`; it is not built.
 
-**Recovery verification (0.280, local only).** A device reporting `succeeded` says the action completed. It
-does not say the problem is gone. When a proposal or fix succeeds, rem0te checks the alert the request was raised
+**Recovery verification (0.280, local only).** A device reporting `succeeded` says the action completed, not
+that the problem is gone. When a proposal or fix succeeds, rem0te checks the alert the request was raised
 for: an open alert on the same computer that this peer linked to the ticket the request names
 (`POST /alerts/{alert_id}/ticket` with that `ticket_id`; a proposal's `ticket_ref`, a fix's `ticket.id` or
 `ticket.ref`). The monitor's next evaluation decides:
@@ -270,7 +262,7 @@ monitoring sweep (`MONITOR_SWEEP=off` stops it with the monitor). The automatic 
 judgement (`monitoring/recovery-verify.ts`). The verdict is shown on the action in the device's **Actions** tab and
 audited as `ACTION_RECOVERY_VERIFIED`. **It is not sent to ClientSt0r**: no ticket-rmm-v1 response or event carries
 it, and `GET /action-proposals/{id}` and the fix view are unchanged. Sending it is proposals P25 and P28. A plan
-that did not succeed gets no verdict. Its failure and the device's evidence are its status.
+that did not succeed gets no verdict: its failure and the device's evidence are its status.
 
 - **No command field, ever.** The request schema is strict: an `action` names a catalog id and version, and
   `params` must equal the catalog's. A `command`, a `script`, or a target given as a hostname is a schema
@@ -283,14 +275,14 @@ that did not succeed gets no verdict. Its failure and the device's evidence are 
   `ACTION_NOT_GRANTED`, `PROTECTED_DEVICE_CLASS`, `ENDPOINT_NOT_READY`, `ACTION_PENDING`,
   `ACTION_UNRECONCILED`, and `CONTAINED` while actions are paused. Each is audited as `ACTION_DISPATCH_BLOCKED` with `stage: proposal`.
 
-The technician needs **Request approved actions** (`actions:request`) in that business, in addition to the
-mapping. Show `approval_url` to the people who will approve. Approval happens there, never in ClientSt0r.
-The whole lifecycle is described in [approved-actions.md](approved-actions.md).
+The technician needs **Request approved actions** (`actions:request`) in that business as well as the mapping.
+Show `approval_url` to the approvers: approval happens there, never in ClientSt0r. The lifecycle is in
+[approved-actions.md](approved-actions.md).
 
 ### More proposable actions, switched off (P25, 0.293)
 
-Proposal P25 (`actions_r8_v1`) asks ClientSt0r to agree six more proposable actions with parameter schemas. Rem0te
-has built its side, and it is **off**. These become proposable only when **both** this server's
+Proposal P25 (`actions_r8_v1`) asks ClientSt0r to agree six more proposable actions with parameter schemas.
+Rem0te's side is built and **off**; they become proposable only when **both** this server's
 `CLIENTST0R_PROPOSED_FEATURES` names `actions_r8_v1` **and** ClientSt0r's signed capabilities document lists it
 (P19's double opt-in, below):
 
@@ -303,40 +295,37 @@ has built its side, and it is **off**. These become proposable only when **both*
 | `linux.services.restart@1` | The device's Linux updates workflow: only units its latest signed scan lists |
 | `linux.reboot@1` | The Linux reboot workflow under the customer's reboot policy. A peer proposes only `{"basis": "required" \| "authorized"}`; the grace, kernel and required units come from the policy and the scan, and a proposal never overrides the limits or logged-in users |
 
-With the switch off (the default), nothing changes: `features.actions` is today's set, there is no `action_schemas`,
-rem0te does not ask the peer for its capabilities on this account, a proposal for any of the six is
-`ACTION_NOT_IN_CATALOG`, and `CONTRACT_REVISION` stays 3. With both on, `GET /capabilities` lists them under
-`features.actions` and adds `action_schemas`: for each proposable action, a JSON Schema of the parameters a
-proposal carries, its platforms, the oldest agent that runs it, the most risk it can carry and the approvals that
+Off (the default), nothing changes: `features.actions` is today's set, no `action_schemas`, no capabilities read
+on this account, a proposal for any of the six is `ACTION_NOT_IN_CATALOG`, and `CONTRACT_REVISION` stays 3. With
+both on, `GET /capabilities` lists them under `features.actions` and adds `action_schemas`: per proposable action,
+a JSON Schema of the proposal's parameters, its platforms, the oldest agent that runs it, the most risk it can carry and the approvals that
 needs, how it is undone and whether a repeat is harmless (`proposed/capabilities-r8.schema.json`). A parameter
 may then be a short list of strings (disk cleanup's `categories`, a restart's `units`), which revision 3's request
 cannot carry: rem0te accepts P25's request shape (`action-proposal-request-r8`, without `alert_id`, which is not
-built) only while the feature is active, and the revision 3 shape otherwise. They are
-proposals like any other: they need **Request approved actions** in the business, they get rem0te's approvals, signer,
-scope checks, containment and blackout rules, and nothing runs until rem0te's approvers sign. A ticket, an AI
+built) only while the feature is active, and the revision 3 shape otherwise. They are ordinary proposals:
+**Request approved actions** in the business, rem0te's approvals, signer, scope checks, containment and blackout
+rules, and nothing runs until rem0te's approvers sign. A ticket, an AI
 suggestion or the integration credential is never authorization. A revision 3 fix keeps today's set: the gate
 applies to `action-proposals` only. The rest of P25 (update installs as a patch deployment, `alert_id`,
 `scheduled_for`, `verification` on the proposal) is not built.
 
 **Maintenance windows and blackouts hold proposals (0.293, the owner's decision of 2026-12-24).** A proposal (any
-action, switch on or off) for a computer covered by an active maintenance window (the whole MSP, the customer, the
-computer's site or the computer, whichever monitors the window names) or an active patch blackout (the customer's or
-every customer's) is **held**: `409 PROPOSAL_HELD`, with the window and when it ends. No plan is made, so nothing is
-approved or dispatched; the hold never rejects the proposal and never skips an approval. When the window ends, a step
-of the monitoring sweep asks it again as the delegated technician through the ordinary path, which checks everything
-again (the catalog, P25's gate, access, the computer, the approval signer); the peer can also ask again with the same
-`idempotency_key` and a fresh delegation token, which returns `PROPOSAL_HELD` while the window lasts and then the
-proposal (`201`), or the ordinary path's refusal. Only that ordinary refusal (a 4xx) ends a held proposal; a server-side
-failure leaves it held. The hold is audited as `ACTION_DISPATCH_BLOCKED` (`reason: PROPOSAL_HELD`). It never touches
+action, switch on or off) for a device under an active maintenance window (the whole MSP, the customer, the site or
+the device, whichever the window names) or an active patch blackout (the customer's or every customer's) is
+**held**: `409 PROPOSAL_HELD`, with the window and its end. No plan is made, so nothing is approved or dispatched;
+the hold never rejects the proposal or skips an approval. When the window ends, a monitoring-sweep step asks again
+as the delegated technician through the ordinary path, which checks everything again (the catalog, P25's gate,
+access, the device, the approval signer); the peer may also ask again with the same `idempotency_key` and a fresh
+delegation token (`PROPOSAL_HELD` while the window lasts, then `201` or the ordinary refusal). Only an ordinary
+refusal (a 4xx) ends a held proposal; a server-side failure leaves it held. The hold is audited as `ACTION_DISPATCH_BLOCKED` (`reason: PROPOSAL_HELD`). It never touches
 a containment pause. Revision 3 fixes are not held by it (unchanged).
 
 ## Alerts and tickets (0.29)
 
 rem0te can offer monitoring alerts to ClientSt0r so it opens a ticket, and show that ticket on the alert. Turn it
 on per business, or globally, in **Monitoring → Monitoring policies → Notifications → Offer alerts to ClientSt0r**, with a
-severity floor (critical by default). Only alerts at or above it are sent. Nothing else is needed on the rem0te
-side: the peer's existing `eventsUrl` receives the alert events, and the existing organization mapping decides
-which business is which organization.
+severity floor (critical by default); only alerts at or above it are sent. Nothing else is needed: the peer's
+`eventsUrl` receives the alert events, and the organization mapping decides which business is which organization.
 
 | Route | What it does |
 |---|---|
@@ -359,31 +348,28 @@ which business is which organization.
 - **Kept, and never lost to a failed write (0.281, §288; answers CX-9).** Alert events are not pruned and are not
   deleted with their alert, so `GET /alerts/events?after=n` works from any sequence, `after=0` included, 100 a
   page. Pushing an event stops after 7 days; polling never does. Each event is recorded as owed before it is
-  signed and stored, and from 0.292 that record is written in the same database transaction as the alert
-  change that owes it (an acknowledgement, a resolve, a ticket link, an escalation, a severity change, a
-  remediation step), so a crash between the two can no longer lose the event: either both happened or neither
-  did. If storing it fails, rem0te's monitoring sweep retries it (oldest first per alert, backing
-  off to at most an hour) until it is stored, and the database allows one event per owed record per
-  organization, so a retry, an API restart or two API instances never produce a second event. Sequences stay
-  without gaps: a failed write takes no sequence. A retried event carries the alert as it is when written, and
+  signed and stored, and from 0.292 in the same database transaction as the alert change that owes it (an
+  acknowledgement, a resolve, a ticket link, an escalation, a severity change, a remediation step), so a crash
+  between the two cannot lose the event. If storing it fails, rem0te's monitoring sweep retries it (oldest first per alert, backing
+  off to at most an hour) until stored; the database allows one event per owed record per organization, so a
+  retry, an API restart or two API instances never produce a second. A failed write takes no sequence, so there
+  are no gaps. A retried event carries the alert as it is when written, and
   its `occurred_at` is that time. Deduplicate on `event_id` and order by `sequence`, as before.
-- **Only the kinds the contract names (0.36).** `alert.kind` is an enum in the contract; an alert of a kind
-  outside it is not signed or sent at all. The 0.36 *agent silent* monitor (`AGENT_SILENT`) is such a kind:
-  with ticketing on it is notified as usual but never offered to ClientSt0r. Carrying it means adding it to the
-  enum — a contract revision ClientSt0r must accept first, since a strict validator would refuse the event.
-  That revision is **proposed, not agreed** (revision 5, `INTEGRATION_COORDINATION.md` §5B, 0.36.1): `AGENT_SILENT`
+- **Only the kinds the contract names (0.36).** `alert.kind` is a contract enum; an alert of another kind is not
+  signed or sent. The 0.36 *agent silent* monitor (`AGENT_SILENT`) is one: with ticketing on it is notified as
+  usual, never offered to ClientSt0r. Carrying it is a contract revision ClientSt0r must accept first (a strict
+  validator would refuse the event), **proposed, not agreed** (revision 5, `INTEGRATION_COORDINATION.md` §5B, 0.36.1): `AGENT_SILENT`
   alerts and a signed `support_request.created` event for tray requests, sent only to a peer that declares it
   implements revision 5. Nothing of it is sent by default.
 - **Revision 5 alert kinds, built and switched off (0.294, §301).** rem0te's side of P13's `AGENT_SILENT` and
   P26's ten other kinds (drive free space, long uptime, missing and failed updates, warranty expiring, backup
   stale and failed, disk forecast, network monitors, security policy drift) with P26's `evidence`, `observed_at`,
-  `freshness`, `recovery` and `maintenance` is built. It is active only when **all three** hold: this server's
+  `freshness`, `recovery` and `maintenance`, active only when **all three** hold: this server's
   `CLIENTST0R_PROPOSED_FEATURES` names `alert_events_r5`; the peer's signed capabilities document lists
   `alert_events_r5` in `features`; and the same document declares `contract_revision` of 5 or more. Those events
   have their own sequence and their own gap fill, `GET /api/integration/v1/alerts/events?organization_id=&after=&revision=5`
-  (a 404 for any other peer). A peer that is not a revision 5 peer receives none of them and its feed has no gap;
-  reading such an alert is a 404. The eight revision 3 kinds are unchanged for every peer, a revision 5 one
-  included. Tray support requests (P14, P15) are not built, `/capabilities.contract_revision` stays 3, and rem0te
+  (a 404 for any other peer). Another peer receives none of them, with no gap in its feed, and reading such an
+  alert is a 404. The eight revision 3 kinds are unchanged for every peer. Tray support requests (P14, P15) are not built, `/capabilities.contract_revision` stays 3, and rem0te
   advertises nothing. Not agreed by ClientSt0r; proved only against loopback peers.
 - **Ticket state, built and switched off (0.295, §302; proposal P27).** While this server's
   `CLIENTST0R_PROPOSED_FEATURES` names `ticket_state_v1` and the peer's signed capabilities list it, the ticket
@@ -405,10 +391,9 @@ which business is which organization.
 
 ## The device page's AI summary (0.34)
 
-**History → AI-written summary** on a computer asks ClientSt0r's gateway to summarise that computer's notes and
-remote sessions. Before 0.34 rem0te called a model provider itself, with `ANTHROPIC_API_KEY` in its own
-environment, and sent the computer's name, hostname, business, site, tags and every note verbatim. That call and
-the `@anthropic-ai/sdk` dependency are gone.
+**History → AI-written summary** on a device asks ClientSt0r's gateway to summarise its notes and remote
+sessions. Before 0.34 rem0te called a model provider itself (`ANTHROPIC_API_KEY`, sending the computer's name,
+hostname, business, site, tags and every note verbatim); that call and the `@anthropic-ai/sdk` dependency are gone.
 
 > **Status: built on rem0te's side, unavailable against the real ClientSt0r.** The operation it needs,
 > `device_timeline_v1`, and the ClientSt0r capabilities document that advertises it, are **proposals ClientSt0r has
@@ -427,8 +412,7 @@ the `@anthropic-ai/sdk` dependency are gone.
 3. rem0te reads ClientSt0r's capabilities document from the peers file's `capabilitiesUrl`: a signed `GET`, whose
    response must be signed by ClientSt0r over rem0te's nonce and name this peer. It is believed for 60 seconds
    (`INTEGRATION_CAPABILITIES_TTL_MS`). From 0.102 one cache serves every reader (this summary and the ClientSt0r
-   PSA connector): a failure keeps ClientSt0r from being asked again for 60 seconds, and views that arrive while a
-   request is out share it, so a slow or down ClientSt0r is asked once a minute however many History tabs are open. No `capabilitiesUrl`, or a document that does not list
+   PSA connector): a failure is not retried for 60 seconds and concurrent views share a request in flight, so a slow or down ClientSt0r is asked once a minute however many History tabs are open. No `capabilitiesUrl`, or a document that does not list
    `device_timeline_v1`: `PEER_UNSUPPORTED`. Unreadable or badly signed: `PEER_UNREACHABLE`.
 4. The profile is the first one ClientSt0r offers for the task that the peers file's `modelProfiles` also lists.
    None: `PROFILE_NOT_ALLOWED`.
@@ -493,9 +477,9 @@ ClientSt0r has not agreed. It is offered only when ClientSt0r's signed capabilit
 `security_findings_v1`; until then the card says *Needs ClientSt0r support for security_findings_v1* and has no
 button. With no integration configured the card is not drawn at all.
 
-- **Who.** `security:view` to see the card, and `computers:edit` as well to send. For a technician (0.186), both
-  must come from **one** assignment that covers this computer: view on every computer and edit on another one is
-  refused (`403 NO_CAPABILITY`). Another business's device, or one no assignment covers, is a 404.
+- **Who.** `security:view` to see the card, plus `computers:edit` to send. For a technician (0.186) both must come
+  from **one** assignment covering this device: view on every device and edit on another is refused
+  (`403 NO_CAPABILITY`). Another business's device, or one no assignment covers, is a 404.
 - **Checked again before it leaves (0.186).** After the summary is built, the requester's access, the device's
   business, the organization mapping, the peer and the pause are read again. Anything that changed refuses the
   send (`SECURITY_SHARE_REFUSED`, `stage: before_send`). The summary holds only the device's current customer's
@@ -529,17 +513,16 @@ Routes: `GET /api/v1/endpoints/{id}/security-share` (status and preview) and
 
 ## Diagnostics, fixes, launch links and handoffs from a ticket (0.158)
 
-Contract revision 3 lets ClientSt0r ask for more from a ticket. Each one is a request made **for the technician the
-ticket's technician is mapped to**, through the same path the console uses for the same thing, with that person's
-access as it is now. Nothing runs, approves or opens because ClientSt0r asked.
+Contract revision 3 lets ClientSt0r ask for more from a ticket, each **for the technician the ticket's technician is
+mapped to**, through the console's own path, with that person's current access. Nothing runs, approves or opens
+because ClientSt0r asked.
 
-- **Diagnostics.** ClientSt0r may ask for any read-only check in the Diagnostics catalog that takes no input (it is
-  listed in `/capabilities`). It becomes an ordinary diagnostic run on the computer, requested by that technician, and
-  counts against their rate limit. If the catalog refuses it (a computer that is not Windows, an agent that is too old
-  or never enrolled, too many runs), ClientSt0r is told why. The result it receives has e-mail addresses, IP and MAC
+- **Diagnostics.** ClientSt0r may ask for any no-input read-only check in the Diagnostics catalog (listed in
+  `/capabilities`): an ordinary diagnostic run requested by that technician, counted against their rate limit. If
+  the catalog refuses it (not Windows, an agent too old or never enrolled, too many runs), ClientSt0r is told why. The result it receives has e-mail addresses, IP and MAC
   addresses, credentials, tokens and user paths taken out, and is cut to the size it asked for.
-- **Fixes.** A fix that names an approved action ClientSt0r may propose becomes an ordinary request on the Actions tab,
-  labelled as from ClientSt0r, awaiting approval on the approval signer exactly like any other. ClientSt0r is told when
+- **Fixes.** A fix naming an approved action ClientSt0r may propose becomes an ordinary Actions-tab request,
+  labelled as from ClientSt0r, awaiting approval on the approval signer like any other. ClientSt0r is told when
   it is approved (only after the approvers' passkeys), when it runs and what the computer reported. Any other fix is a
   staff note on the computer for a technician to read; nothing runs from it.
 - **Remote launch links.** ClientSt0r receives a link to the computer's page here, good for ten minutes and only for the
@@ -547,8 +530,7 @@ access as it is now. Nothing runs, approves or opens because ClientSt0r asked.
   computer's page with a note naming the ticket; **Connect** there is the ordinary Connect, so the launch policy and any
   confirmation still apply, and the session it starts is recorded against the ticket. A view-only link is refused,
   because view-only is not enforced on this path. A **remote** pause refuses new links.
-- **Handoffs.** A handoff is one staff note in the computer's History naming the ticket, with personal details taken
-  out, and nothing else.
+- **Handoffs.** One staff note in the device's History naming the ticket, personal details taken out, nothing else.
 - **Computer summary.** ClientSt0r may read a computer's connectivity, agent, last restart, open alert counts (only
   for a technician who may see alerts) and patch summary, each with when it was last observed.
 
@@ -558,14 +540,14 @@ progress messages and must never be set in production.
 
 ## Linking a ticket to a finding or the device state (0.173)
 
-On a device's **Security** tab, *Tickets about this device* links a ticket the device already has to one of its
-security findings or to its connectivity (online, reachable with the agent silent, offline). The ticket is either
-a PSA ticket made with *Create ticket*, or a ClientSt0r request that reached this device over revision 3. Nothing
-is sent anywhere, and nothing changes on the device.
+On a device's **Security** tab, *Tickets about this device* links a ticket the device already has (a PSA ticket
+made with *Create ticket*, or a ClientSt0r request that reached it over revision 3) to one of its security findings
+or its connectivity (online, reachable with the agent silent, offline). Nothing is sent, and nothing changes on the
+device.
 
-A link keeps **stable ids and a time**, never text: the device id and the security control's id (the same pair the
-public security API and the security webhooks use), or the device, plus the status observed and when it was
-checked (a finding's last check, or the last check-in). No evidence, basis, fingerprint, title, name, host name,
+A link keeps **stable ids and a time**, never text: the device id and the security control's id (the pair the
+public security API and security webhooks use), or the device, plus the status observed and when it was checked (a
+finding's last check, or the last check-in). No evidence, basis, fingerprint, title, name, host name,
 ticket subject or reference is stored; the reference is read from the ticket's own row when the card shows it.
 
 Each read says whether the device still reports what the ticket was opened for:
@@ -602,8 +584,8 @@ on loopback (not ClientSt0r):
 - **revocation**: a request key removed from the peers file refuses (401) after the restart that loads it;
 - **resync**: after a receiver outage, what the peer pulls by polling equals what is pushed once it is back.
 
-Running the same against a real ClientSt0r on a scratch stack is `cs.contract-live-peer` (not started): it needs
-a ClientSt0r checkout beside Rem0te and the owner's consent, because these sessions never call a real ClientSt0r.
+Running it against a real ClientSt0r on a scratch stack is `cs.contract-live-peer` (not started): it needs a
+ClientSt0r checkout beside Rem0te and the owner's consent, as these sessions never call a real ClientSt0r.
 
 ## Which business a request is for
 
@@ -645,9 +627,9 @@ six more proposable actions above) — are each active only when **both**:
   names; absent means none, and any other word is ignored); and
 - ClientSt0r's signed capabilities document lists it.
 
-With the switch off, rem0te does not ask the peer for its capabilities for that feature and sends nothing; the
-card says the feature is switched off on this server (`PEER_UNSUPPORTED`). A peer that advertises a proposal, or a
-feature rem0te does not know, changes nothing on its own. Switch one on only once ClientSt0r has shipped it, then
+Off, rem0te does not ask the peer for that feature's capabilities and sends nothing; the card says it is switched
+off on this server (`PEER_UNSUPPORTED`). A peer advertising a proposal, or a feature rem0te does not know, changes
+nothing on its own. Switch one on only once ClientSt0r has shipped it, then
 restart the API. It is not a console setting, for the same reason `MSA_GRANTS` is not. The proposal is P19 in
 `INTEGRATION_COORDINATION.md` §12A.
 
@@ -655,14 +637,12 @@ From 0.289 a fourth, `inventory_snapshots_v1` (P24, below), follows the same rul
 
 ## Inventory snapshots for ClientSt0r (0.289, proposed P24, off by default)
 
-**Status: rem0te side built behind P19 in 0.289; P24 is NOT AGREED by ClientSt0r; off unless both switches are on.**
-Proposal P24 (`INTEGRATION_COORDINATION.md` §12F) lets ClientSt0r count a customer's managed computers itself from
-signed facts: rem0te states what each computer is (inventory state, class, platform, retirement and replacement,
-billing exclusion), ClientSt0r decides what is billable, at what price. Rem0te never sends a price, an eligibility
-verdict or an invoice figure.
-
-It is active only when `CLIENTST0R_PROPOSED_FEATURES` names `inventory_snapshots_v1` **and** ClientSt0r's signed
-capabilities list it. Then, and only then:
+**Status: rem0te side built behind P19 in 0.289; P24 is NOT AGREED by ClientSt0r; off unless both switches are on**
+(`CLIENTST0R_PROPOSED_FEATURES` names `inventory_snapshots_v1` **and** ClientSt0r's signed capabilities list it).
+Proposal P24 (`INTEGRATION_COORDINATION.md` §12F) lets ClientSt0r count a customer's managed devices itself from
+signed facts: rem0te states what each is (inventory state, class, platform, retirement and replacement, billing
+exclusion), ClientSt0r decides what is billable, at what price. Rem0te never sends a price, an eligibility verdict
+or an invoice figure. Only when it is on:
 
 - rem0te's `/capabilities` carries `proposed_features: ["inventory_snapshots_v1"]` (`contract_revision` stays 3);
 - `GET /api/integration/v1/inventory/snapshots?organization_id=&after=` lists the organization's snapshots, oldest
@@ -697,9 +677,8 @@ read it. Agit8or Connect's `msp-endpoint-inventory/1` (K5) is a separate, later 
 
 ## Period summaries and summary groups (0.296, proposed, off)
 
-rem0te's side of proposals P32 (`period_summary_v1`) and P33 (`summary_assets_v1`) is built and **switched off**.
-Each works only when `CLIENTST0R_PROPOSED_FEATURES` names it and ClientSt0r's signed capabilities list it; neither
-is agreed. With P32 on, ClientSt0r can read `GET /api/integration/v1/organizations/{organization_id}/period-summary`
+rem0te's side of proposals P32 (`period_summary_v1`) and P33 (`summary_assets_v1`) is built and **switched off**
+(each needs `CLIENTST0R_PROPOSED_FEATURES` and ClientSt0r's signed capabilities to name it); neither is agreed. With P32 on, ClientSt0r can read `GET /api/integration/v1/organizations/{organization_id}/period-summary`
 (the business's period summary, the same figures as Reports, for a technician who sees the whole business; device
 counts from its inventory snapshot) and `GET /api/integration/v1/computers/{id}/changes` (a computer's change
 history, with names, hostnames, serials and addresses left out). Both answers are signed. With P33 on, the computer
@@ -720,11 +699,10 @@ protection reference. Off, both routes are 404 and the summary is unchanged. Det
 | 8 (P18: ticket links for findings and device state) | **Proposed, not agreed** (0.173). The local half is built; nothing is sent (roadmap `cs.ticket-links-peer`) |
 | — (P24: signed inventory snapshots, feature `inventory_snapshots_v1`) | **Proposed, not agreed** (0.278.1). Rem0te's side built behind P19 (0.289), off by default; no revision number until agreed (roadmap `cs.billable-inventory-peer`) |
 
-ClientSt0r also sent fourteen requests (R2–R16): how a peer handles fields from a newer revision, a
-technician-mapping probe, no pause reason in `CONTAINED` bodies, proposal-status events, more ticket-proposable
-actions, ticket state back, longer retry of a restarting gateway, structured alert metrics, diagnostics without
-AI, maintenance windows, account and software reads. Only R11, the longer retry, is built (0.154); none of the
-others is agreed or built. ClientSt0r reports revision 2 released since 3.17.664 and its own two-application CI at
+ClientSt0r also sent fourteen requests (R2–R16; newer-revision fields, a technician-mapping probe, no pause reason
+in `CONTAINED` bodies, proposal-status events, more proposable actions, ticket state back, longer gateway retry,
+structured alert metrics, diagnostics without AI, maintenance windows, account and software reads). Only R11, the
+longer retry, is built (0.154); none of the others is agreed or built. ClientSt0r reports revision 2 released since 3.17.664 and its own two-application CI at
 141 passed, 0 failed against Rem0te 0.68.0 (2026-11-19); Rem0te has not reproduced that run. Its later proposals
 (CR-1 to CR-3, CX-1 to CX-10, SR-27, SR-33) are recorded, not agreed, except CX-4 and CX-5, which Rem0te adopted
 as wording in 0.173. Every pending change, with its status and roadmap id, is in one table:

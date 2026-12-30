@@ -5,6 +5,268 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.317.8] — 2026-12-30 · *Verge*
+
+Retain the R22 manual update and scanner checks alongside the R23 tests for signed updates, event searches and maintenance.
+
+Roadmap: no item moved
+
+## [0.317.7] — 2026-12-30 · *Verge*
+
+When root pin publication and cleanup both fail, expose the cleanup error as the cause of the aggregate error. Keep both original failures in order and test the cause by identity.
+
+Roadmap: no item moved
+
+## [0.317.6] — 2026-12-30 · *Verge*
+
+Preserve both errors when publishing a root pin and cleaning up its private stage fail together. Verify the original error survives successful cleanup and unexpected files remain for inspection.
+
+Roadmap: no item moved
+
+## [0.317.5] — 2026-12-30 · *Verge*
+
+Isolate temporary root pin cleanup from permanent signer records. Keep exclusive creation, atomic publication and the existing write-once checks. Verify that a competing stage and the revocation and history files survive pin operations.
+
+Roadmap: no item moved
+
+## [0.317.4] — 2026-12-29 · *Verge*
+
+Serialize operator pin changes and stage complete roots before exclusive publication. A leftover update-trust/pin.lock after an interruption requires operator inspection. Bound metadata reads and validate the curated feed before relay to the independent signer. Isolate the failed-install test from the successful installation record.
+
+Roadmap: no item moved
+
+## [0.317.3] — 2026-12-29 · *Verge*
+
+Use explicit minimum limits and empty message fallbacks in both Windows event collectors. Discard failed batches without logging sensitive data. Add installer and malformed limit regressions.
+
+Roadmap: no item moved
+
+## [0.317.2] — 2026-12-29 · *Verge*
+
+Integration of 0.315 (Arbor), 0.316 (Crown, with 0.316.1's docs trim) and
+0.317 (Verge) onto 0.314.1.
+
+- The approval signer's capability answer carries both `linuxScriptSchedules`
+  (0.315.2) and `thirdPartyPolicies` (0.317); each batch had added one to the
+  same line.
+- `docs/route-inventory.json` regenerated for 0.317's third-party policy
+  routes (1,123 routes, every one declared).
+
+Roadmap: no item moved
+
+## [0.317.1] — 2026-12-28 · *Verge*
+
+**A customer's curated third-party updates can now be approved once on the approval signer, which
+then signs each update itself, with the version and installer hash taken only from a feed the
+release owner signs into the update repository (`pm.third-party-signed-policy`,
+`sw.curated-signed-version-source`).** New invariant §328, migration 0370. Built at the owner's
+decisions of 2026-12-28 (a policy approved once, like Windows patch policies) and 2026-12-29 (the
+versions and hashes come from a signed feed in the update repository's TUF metadata).
+
+0.317.0 stopped this item because the signer had no source of versions and hashes except the
+portal's word. The feed is that source:
+
+- **The feed.** `thirdparty/curated-versions.json` (`rem0te-curated-versions/1`) lists, per
+  curated application, the version, the installer SHA-256 for each device architecture, the
+  winget-pkgs manifest's SHA-256 and the catalog's detection rule. It also carries a sequence and an
+  expiry of at most 45 days.
+  - The release owner publishes it with `rem0te-signed-publish --curated-versions FILE`. Later
+    publishes keep re-signing it until it expires; an expired kept feed is left out.
+  - `rem0te-release` refuses a malformed or expired list, and any application, winget id or
+    detection rule that is not the curated catalog compiled into its build
+    (`gen-curated-publishers.mjs` now also writes `curatedApps`).
+  - Platform Admins can download a proposal from *Patching → Third-party updates*. It is built from
+    the server's winget index and winget-pkgs, and nothing trusts it until it is signed.
+- **The signer checks the feed itself.** It walks the update repository's TUF chain
+  (`approval-signer/tuf.ts`, `node:crypto` only) from version 1 of the root its operator pins
+  (`approval-signer update-root pin --file 1.root.json --sha256 <hex>`, write-once). It follows root
+  rotations signed by a threshold, and refuses:
+  - expired metadata, or a metadata version older than one it accepted;
+  - a feed whose bytes are not the signed target's;
+  - a lower feed sequence, or an application version older than in the feed it last accepted.
+
+  The portal only relays the files at each sweep; it cannot make anything verify. With no pinned
+  root the signer accepts no feed.
+- **The policy.** `rem0te-third-party-policy/1` (`actions/third-party-policy-doc.ts`) carries the
+  customer, the applications set to automatic with their days, the identity-bound devices by patch
+  policy ring, the days between rings, the window and an expiry of 30, 60 or 90 days.
+  - The customer's Business Owner or a Platform Admin with Approve updates proposes it, after a
+    fresh sign-in (`software.catalog`). Proposals are revision-checked and audited; proposing
+    revokes the previous revision on the signer.
+  - Two approvers who did not propose it approve it on the signer's own page.
+- **What gets signed.** The signer signs a ring plan under the policy only when:
+  - the application is in the policy and in the verified feed;
+  - the version, hash, detection rule and manifest are the feed's;
+  - the plan is inside the window and its days have passed since the signer first saw the
+    version;
+  - ring N follows ring N-1;
+  - every device is the approved identity of the policy's customer.
+
+  Anything else is refused with its own code. The sweep then asks for the same version as an
+  ordinary plan that waits for its approvers. With no feed, or an expired one, nothing is signed.
+- **Direct mode** mirrors the Windows patch policy path exactly: the policy is active at admission.
+  Nothing falls back to an ordinary plan in direct mode (§58). The ordinary automatic sweep is
+  unchanged and still never asks in direct mode.
+- **The agent.** It accepts the plan only through the existing signed-plan verification. If the
+  device already has a newer version than the plan installs, the agent refuses it as
+  `older_than_installed`, before anything runs, and reports it as refused. The detection rule's
+  `eq` form would otherwise have installed the older version over it.
+
+§14's signer import list adds `actions/third-party-policy-doc.ts`, at the owner's decision
+(disclosed in [security-invariants.md](docs/security-invariants.md)). New tests:
+`unit-third-party-signed-policy.mjs` (CI), the Go tests `TestCuratedFeedRefusals` and
+`TestThirdPartyPolicyNeverInstallsOlder`, and `e2e-third-party-signed-policy.mjs` (`run-e2e.sh`).
+All of them are simulated: no real feed has been published and no real Windows computer has run it.
+
+Roadmap: `pm.third-party-signed-policy` (complete, automated), `sw.curated-signed-version-source` (complete, automated), `pm.third-party-patching` (complete)
+
+## [0.317.0] — 2026-12-28 · *Verge*
+
+**A curated third-party update policy approved once on the approval signer
+(`pm.third-party-signed-policy`) is not built: stopped before any code, and the
+reason recorded.** The owner decided on 2026-12-28 that such a policy may be
+approved once on the signer, like a Windows patch policy, with the condition
+that the signer takes each plan's target version and installer hash from the
+curated catalog, never from the portal's choice, and never signs a version
+older than the device's installed one. The signer cannot do that today. The
+curated catalog (`apps/api/src/software/curated-apps.json`) holds ids, winget
+ids, detection rules and Authenticode signers, but no version or hash; a curated
+update's version is the newest in the server's own copy of the winget index,
+which nothing trusts, its hash comes from a winget-pkgs manifest the server
+fetches, and the installed version is the server's inventory. The signer has no
+network access and no source of its own for any of them, so a check there would
+only repeat what the portal said; building the document on that basis would
+have weakened the signer's rule that it never trusts the portal. Nothing was
+built, no migration or invariant section was added (§328 is unused), and every
+automatic third-party plan still waits for its approvers, as in 0.264.
+
+The item's note says what is needed first, each a decision for the owner: a
+signed source of curated versions and hashes the signer can verify (a reviewed
+per-version pin list shipped with signed releases, a signed feed in the update
+repository's metadata, or the signer verifying the Microsoft-signed winget
+source itself), and how "never older than installed" is held (an agent check at
+execution, or signed inventory reaching the signer). It also records, for
+whoever builds it, that the Windows patch policy path does sign plans in direct
+mode (a policy proposed for a direct-mode business is active at admission),
+whereas the 0.264 third-party sweep makes no plan in direct mode. That gap is a
+new item, `sw.curated-signed-version-source`. `docs/third-party-patching.md`
+says why auto-approval waits on it.
+
+Roadmap: `pm.third-party-signed-policy` (note: stopped, still not started), `sw.curated-signed-version-source` (new, not started)
+
+## [0.316.1] — 2026-12-29 · *Crown*
+
+**The in-app documentation bundle is back under §231's bound by tightening wording, not by raising the bound.** Patch release within 0.316. After 0.315 and 0.316 merged, `apps/web/lib/docs-content.generated.ts` was 5,343,620 bytes and `check-security-invariants.mjs` failed §231 (the bundle must stay below 5,333,333 bytes, so that 1.5 times it stays under Semgrep's 8,000,000-byte `--max-target-bytes`). The bound is unchanged and no check was edited. Seven pages were reworded to cut repetition, sentences that restated a nearby table or decision row, screenshot keys that repeated the bullets beside them, and "until 0.x" history the changelog already holds, keeping every fact, number, limit, warning, "not proven" sentence, roadmap id, §n reference, heading and anchor (bundle bytes cut in brackets): `staged-patching` (7,596), `approved-actions` (6,512), `own-mdm` (5,315), `script-library` (3,495), `update-signing` (2,230), `software-deployment` (2,016) and `integration-clientst0r` (1,736). `approved-actions.md`'s refusal-code table listed `ACTION_NOT_DIRECT` twice; it is now one row. The bundle is now 5,314,519 bytes (29,101 less), about 18.8 KB under the bound. Sentences and table rows that `check-security-invariants.mjs` and the unit tests read (`unit-action-rollback.mjs` parses the rollback table) were left exactly as they were. `docs/route-inventory.json` is regenerated after merging 0.315 and 0.316.
+
+Roadmap: no item moved
+
+## [0.316.0] — 2026-12-28 · *Crown*
+
+**Event log collection** (§327, `mon.event-log-collection`), built to the
+owner's decision of 2026-12-28. Until now central event-log search (0.265)
+could only find what an event monitor happened to match or a technician
+happened to fetch; an event nobody asked about was never on the server.
+
+- **A per-customer opt-in, off by default.** A card at the top of
+  *Monitoring → Event log search* shows a customer's collection: on or off,
+  which Windows logs and levels its policy forwards, the per-check-in cap,
+  and what the server holds, dropped, expired and refused. New tables
+  `EventCollectionPolicy`, `CollectedEvent` and `EventCollectionCursor`
+  (migration 0360); no row means off. `GET`/`PUT /event-logs/collection`:
+  reading needs Read event logs; changing it also needs the monitoring
+  configuration reach (a Business Owner, Configure monitoring for the whole
+  customer, or the MSP) and a person, never an API key. Each change and its
+  `EVENT_COLLECTION_ENABLED`, `_DISABLED` or `_POLICY_CHANGED` audit row
+  (the closed policy before and after) are one transaction; saving the same
+  policy writes nothing.
+- **The agent.** The heartbeat answers an authenticated ACTIVE Windows device
+  of a collecting customer with `eventCollect`: its logs, levels, byte cap
+  and, per log, the newest record the server already holds. A new block in
+  `heartbeat.ps1` (both installers; after the update block, before the tray;
+  the monitor block and the 0.34 update-check block are untouched) reads with
+  `Get-WinEvent` only, oldest first, from that record (the last 24 hours the
+  first time), stops at 500 events, the cap (clamped to 16-512 KB) or 20
+  seconds, and posts one batch with the device secret to the new
+  `POST /enrollment/event-collect`. What did not fit waits for the next
+  check-in: the server's cursor never moves past it.
+- **The Security log only when the policy names it, redacted twice.** The
+  owner asked for "the same redaction the existing event-monitor and fetch
+  paths use. If none exists, build one": none existed (those paths only
+  clamp), so `event-log-collection/redact.ts` is one table of rules (account,
+  domain, SID, logon id, workstation and address field values; e-mail and
+  IPv4 addresses, domain SIDs, profile paths, long tokens, key=value
+  credentials) written in the subset of regular expressions JavaScript and
+  .NET agree on. The server runs it as `redactSecurityEvent`; the agent runs
+  the same table as `Protect-Rem0teEventText`, generated from it. The unit
+  test runs both on the same inputs under pwsh and compares them byte for
+  byte. The server redacts whatever the device sent.
+- **Kept 30 days and under a size cap per customer** (`EVENT_COLLECT_CUSTOMER_MAX_MB`,
+  512 MiB by default, 64 MiB to 100 GiB). Above it the oldest events are
+  dropped first and the drop is counted on the policy (events, bytes, when).
+  An hourly sweep deletes expired events, recomputes the stored bytes and
+  trims any customer over its cap; it deletes `CollectedEvent` rows only,
+  never an audit row, monitor match or fetched page (the retention status
+  card lists the table).
+- **Search.** Collected events are read by the same query, for the same
+  devices (§268's scope), labelled *Collected*, *Monitor match* or *Fetch*
+  (were *Monitor* and *Fetched page*); a redacted Security row says so. The
+  server's statement of what is searched now names collection. §268's check
+  names three sources (disclosed: the change is this item's new reader).
+- Tests: `unit-event-log-collection.mjs` (CI) and
+  `e2e-event-log-collection.mjs` (`run-e2e.sh`, port 4988; a test-only cap
+  read under `NODE_ENV=test`); `unit-event-log-search`, `e2e-event-log-search`
+  and the browser suite's event-log section follow the new labels and
+  statement, and the browser suite checks the card with axe. Simulated only:
+  no real Windows computer has forwarded a log.
+- Not done: IPv6 addresses outside the named Security fields are not
+  redacted; changing the policy asks no step-up (a confirm key is an owner
+  decision); the monitor and fetch paths still keep Security text as sent
+  (`mon.event-log-redaction-monitor-fetch`).
+
+Roadmap: `mon.event-log-collection` (complete, automated), `mon.event-log-redaction-monitor-fetch` (new, not started)
+
+## [0.315.2] — 2026-12-28 · *Arbor*
+
+**Scheduled and automated script runs on Linux (`sc.linux-automation`).** New invariant §326, at the owner's decision of 2026-12-28. No new catalog action and no migration.
+
+**What was missing.** From 0.309.1 an approved POSIX sh version could run on a Linux computer on request (`linux.script.run@1`), but automation schedules named `windows.script.run` only: `ScriptRunService.automationTask` refused a Linux version (`SCRIPT_LINUX_NOT_AUTOMATED`).
+
+**What changed.** An automation schedule's `script` task may now name an approved POSIX sh version for Linux, through the existing automation-policy path: the signed standing schedule two people approve, with its existing expiry, revocation and audit. `taskAction` makes its plans `linux.script.run@1`; `validateAutomationDoc` and the signer's `evaluateAutomationPlan` hold it to **exactly one computer** (a headless one named by its management ID) and **no argument**; `neverDirectTask` now also covers it, so the signer never activates it in direct mode and always counts two approvers who are neither its author nor a script contributor. The sweep asks for each run on the author's behalf through `createPlan` (the worker's readiness for `linux.script.run@1`), the signer signs it under the schedule only while the script is ACTIVE on its allowlist, and the worker verifies each run as it does a run on request. The signer reports `linuxScriptSchedules: 1`; the portal refuses to make one with an older signer (`SIGNER_TOO_OLD`). The approval page says POSIX sh, root, no arguments, two approvers. **Remediation rules still take Windows scripts only** (`automationTask` admits Linux only when the automation service asks). The new-schedule page offers Linux devices only, and one, for a Linux version.
+
+**Invariant check changed, disclosed:** §316's "the only Linux worker action a standing schedule signs" now names `linux.script.run@1` beside `linux.pve.discover@1` (its paragraph says so), and its check reads the new management-ID rule; §326 checks the rest.
+
+**Evidence.** `unit-automation-schedule.mjs` (CI, the signer in-process: validation, direct mode refused, two approvers, the plan signed under the schedule, a Windows run or an argument refused, script revocation) and a new section of `e2e-linux-worker.mjs` (`run-e2e.sh`: a schedule proposed, approved by two people on the signer, the sweep's `linux.script.run` plan run by the worker's code with `/bin/sh` on the test host). Simulated only: **no real Linux server has run a scheduled script this way**; readiness stays none.
+
+Roadmap: `sc.linux-automation` (substantial, automated), `sc.linux-automation-multi` (new, future), `sc.run` (linux complete)
+
+## [0.315.1] — 2026-12-28 · *Arbor*
+
+**Reinstall RustDesk on a Linux computer from the console (`ra.linux-reinstall`).** A new signed catalog action of the Linux management worker, `linux.rustdesk.reinstall@1`, and new invariant §325, at the owner's decision of 2026-12-28. No migration.
+
+**What was missing.** 0.309 let a Linux computer's worker rotate the RustDesk password, but a broken RustDesk on Linux could only be fixed on the computer: the sh agent acts on nothing (§24) and the worker had no RustDesk install path.
+
+**What changed.** *Reinstall RustDesk* on the Diagnostics tab of a Linux computer whose worker reports it (`POST /endpoints/:id/linux-rustdesk-reinstall`, `computers:edit`) asks for a plan: high risk, **two approvers always** (`neverDirect`), one computer, never offered to ClientSt0r. Its parameters are the RustDesk version and each architecture's package SHA-256 exactly as the published signed release's `posix/rustdesk.txt` names them (§207), and the escrow key of §271/§313; never a URL or a path. A server whose release signs no `posix/rustdesk.txt` refuses (`RUSTDESK_RELEASE_NOT_SIGNED`). On the computer the worker reads `posix/rustdesk.txt` again through the signed update chain under its built-in root (refused under a signed pause covering updates) and refuses a plan that no longer matches it (`rustdesk_release_changed`); downloads only that version's `.deb` for its architecture from the one fixed location the verified installer uses, and keeps it only if its SHA-256 is the signed one (`download_failed`, nothing changed); installs it with the package library's fixed APT argv (a simulation that may only install or replace RustDesk and add new packages, then `apt-get -y -q --no-remove install --reinstall <file>`, then the package database must show that version). Only then does it draw a new permanent password, escrow it and set it, as the rotation does. The portal stores the password only for a succeeded run whose escrow opens, so **the previous password stays stored until the device confirms**; an install that fails is `uncertain` with no password drawn. The result keeps the installed version; the credential audit row names it.
+
+**Invariant lists moved for this action, disclosed:** §14's catalog (38 entries) and closed-parameter list; the ClientSt0r `integration: false` count (35 → 36); §89's list and fixture; §251's `neverDirect` count (9 → 10); §258's and §261's worker entries (18 → 19); and §313's check of `recordResults`, which now keeps the result's `rustdesk` for `linux.rustdesk.reinstall` too (and its `installed` version). Unit pins moved the same way (`unit-action-retry` 26 → 27 eligible). `docs/route-inventory.json` is regenerated here for the two new routes, 0.315.0's `POST /endpoints/:id/linux-packages/software` and this release's (declared like `rotate-credential`: the plan is made through ActionsService's hook into local-admin/, which the route analysis does not follow).
+
+**Evidence.** `linuxrustdeskreinstall_test.go`, `rustdeskpkg_test.go`, `rustdeskdeb_test.go` (Go, CI) and a new section of `e2e-linux-worker.mjs` (`run-e2e.sh`): the release signs a stand-in package's digest, the worker fetches `posix/rustdesk.txt` through the real signed chain from the scratch portal and the package from a loopback stand-in for RustDesk's downloads, with a stand-in install. Simulated only: **no real Linux computer has reinstalled RustDesk this way**; readiness stays none.
+
+Roadmap: `ra.linux-reinstall` (complete, automated), `ra.credentials` (note only)
+
+## [0.315.0] — 2026-12-28 · *Arbor*
+
+**Install a package that is not installed, or remove one, on Linux (`pm.linux-new-package-install`).** Minor release: two new signed catalog actions of the Linux management worker, `linux.software.install@1` and `linux.software.uninstall@1`, new invariant §324 and migration 0350, at the owner's decision of 2026-12-28.
+
+**What was missing.** The Linux package actions (0.259) install upgrades of installed packages only and refuse every removal by design (§259). There was no way to put a new package on a Linux server, or take one off, from the console.
+
+**What changed.** *Install or remove a package* on the device's Linux package actions card names one package and its exact edition (version). It becomes a signed plan: high risk, **two approvers always** (`neverDirect`, also for a customer in direct mode), one device, never offered to ClientSt0r. The name and edition are closed shapes on the portal (`LinuxSoftwareParams`), the approval signer (the same catalog params) and the worker (`linuxSoftwareParams`), and the kernel, the package manager, bootloaders, the init system and C library, a Proxmox VE node's platform, RustDesk and Rem0te's own packages are refused by name on all three. The worker's package library (`linuxpkg/pkgchange.go`, `TxnEnv.Change`) then refuses an install of a package already installed (a newer version comes through the update path), a removal of one installed at another edition, of one dpkg calls essential or required or DNF lists as protected, and a held one; waits for the lock and checks space, database health and competing updaters as an install does; and simulates the change, refusing anything but exactly the plan: an install may add new packages only (no upgrade, downgrade, reinstall or removal of anything installed, never a kernel or infrastructure dependency), a removal removes exactly the one package and nothing that depends on it. Then the adapter's fixed argv runs through the one exec site, no shell (`apt-get -y -q --no-remove install <name>=<edition>`, `apt-get -y -q remove <name>`, `dnf -y install|remove`, `zypper --non-interactive --no-refresh install|remove`), success is read from the package database, and a fresh signed scan follows. The result is the job's `linuxPackages` (kinds `software_install`, `software_uninstall`), so the worker's signed statement covers it as for any package result. Requests are audited `LINUX_SOFTWARE_REQUESTED` (migration 0350 adds the value). APK is not offered: it pins a version only by writing `/etc/apk/world`.
+
+**Invariant lists moved for these two actions, disclosed:** §14's catalog (37 entries) and its closed-parameter list; the ClientSt0r `integration: false` count (33 → 35); §89's list and the shared rollback fixture (each the other's inverse, safe to repeat); §251's `neverDirect` count (7 → 9); §258's and §261's worker entry counts (16 → 18). §166's reviewed list of in-handler routes gains `LinuxPackagesController.software` (the new request route; `LinuxSoftwareService` checks scope and the plan is `createPlan`'s). §259's paragraph says the update path still refuses every removal and names `pkgchange.go` as the one other way the library changes packages. Unit pins moved the same way (`unit-action-retry` 24 → 26 eligible: both are refused before anything runs when repeated).
+
+**Evidence.** `pkgchange_test.go` and `linuxsoftware_test.go` (Go, CI), and a new section of `e2e-linux-packages.mjs` (`run-e2e.sh`) over a transcribed APT fixture (`debian12/worker/software`). Simulated only: **no real Linux server has installed or removed a package this way**; readiness stays none. The DNF and Zypper paths are checked for their argv only.
+
+Roadmap: `pm.linux-new-package-install` (substantial, automated), `pm.linux-new-package-install-apk` (new, future)
+
 ## [0.314.3] — 2026-12-30 · *Remontoire*
 
 Check the exact Windows manual update text against a loopback test origin, including the enrolment placeholder and both full cmdlet names. Keep the returned command out of diagnostics. Integrate the R21 scanner checks and isolated test fixtures.

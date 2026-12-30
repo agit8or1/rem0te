@@ -18,12 +18,12 @@ add them to the global catalog or a customer's in one go.
 
 Nothing is uploaded to the portal. It never holds an installer, so it can't hand a device one.
 
-> **Not run on real Windows.** Everything on this page is fixture-tested. The agent's real decision code runs
+> **Not run on real Windows.** Everything on this page is fixture-tested: the agent's real decision code runs
 > against a stub winget, a simulated uninstall registry and simulated file versions. winget itself, App Installer
-> under the SYSTEM account, the Windows registry and file-version calls, and (0.41) msiexec and the uninstallers
-> programs register — including (0.42) Inno Setup's `/VERYSILENT`, NSIS's `/S`, Chromium's `--force-uninstall`
-> and the NSIS header read — have **not** run on a Windows device under test. Treat it as unproven on Windows until the paired lab in
-> [Approved actions](approved-actions.md#what-has-been-proven-and-what-hasnt) is done.
+> under SYSTEM, the Windows registry and file-version calls, and (0.41) msiexec and the uninstallers programs
+> register — including (0.42) Inno Setup's `/VERYSILENT`, NSIS's `/S`, Chromium's `--force-uninstall` and the NSIS
+> header read — have **not** run on a Windows device under test. Treat it as unproven on Windows until the paired
+> lab in [Approved actions](approved-actions.md#what-has-been-proven-and-what-hasnt) is done.
 
 ## What is in the catalog
 
@@ -48,25 +48,24 @@ Each entry has:
 
 **Read the manifest** fetches the package's installer manifest from the public
 [winget-pkgs](https://github.com/microsoft/winget-pkgs) repository at
-`raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/<letter>/<Publisher>/<Package>/<version>/<id>.installer.yaml`.
-It is one GET, sent with no credentials or cookies. It follows no redirects, times out after 10 seconds, reads at
-most 256 KB, and builds the URL only from a package id and version that passed the charset check. The page lists
-the manifest's installers by architecture, scope and type. **Pin this installer** records:
+`raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/<letter>/<Publisher>/<Package>/<version>/<id>.installer.yaml`:
+one GET with no credentials or cookies, no redirects, a 10-second timeout and at most 256 KB, its URL built only
+from a package id and version that passed the charset check. The page lists the manifest's installers by
+architecture, scope and type. **Pin this installer** records:
 
 - the installer's SHA-256;
 - the manifest's URL and its own SHA-256, so the entry says exactly which manifest the hash came from;
 - the installer URL and architecture, for reference.
 
-When a manifest has more than one machine-scope installer for the architecture with different hashes, the server
-refuses with `AMBIGUOUS_INSTALLER` and lists them; choose one by its hash. A package with only per-user installers is
-`NO_MACHINE_INSTALLER`. A manifest that names a different package or version is `MANIFEST_MISMATCH`, and is never
-used.
+A manifest with more than one machine-scope installer for the architecture, with different hashes, is refused with
+`AMBIGUOUS_INSTALLER` listing them; choose one by its hash. Only per-user installers is `NO_MACHINE_INSTALLER`. A
+manifest naming a different package or version is `MANIFEST_MISMATCH`, and is never used.
 
 **Pasting a hash** is for a package whose manifest you checked yourself, or one winget-pkgs can't be reached for. The
 entry, the audit log and the approval page all say *typed in by the catalog's editor*.
 
-The manifest read is a record of what winget-pkgs said. It is not what makes an install safe. The device's own
-check, below, does that.
+The manifest read records what winget-pkgs said; what makes an install safe is the device's own check, below.
+
 
 ### Detection rules
 
@@ -91,8 +90,8 @@ at a version the rule doesn't accept. **Absent** means not found. Versions are c
 | Global entries | A **Platform Admin** | A fresh sign-in |
 | Read the catalog | Anyone with **View devices** in the customer | — |
 
-Technicians, including L3, read the catalog and deploy from it, but never change it. Which software a customer runs
-is the customer's own decision.
+Technicians, including L3, read the catalog and deploy from it but never change it: which software a customer runs
+is the customer's decision.
 
 Each change is audited:
 
@@ -139,13 +138,12 @@ From a catalog entry, **Deploy to devices** makes a deployment. It works like [s
   one customer.
 - Making the deployment requests nothing. Each ring is requested separately, becomes **one signed plan** naming its
   devices, and is approved on the signer by two approvers.
-- Every device is checked as if requested alone (scope, customer, access, readiness, not managed elsewhere). A
-  ring including one that can't take it is refused, naming the device.
-- **The canary is judged by its own detection rule.** "winget said it worked" isn't enough: the agent must find the
-  package afterwards (`effective`). A canary that already had it proves nothing (`canary_proved_nothing`), so choose
-  another.
-- More failed devices in a ring than the **failure threshold** (0 by default) **pause** the deployment. A person
-  resumes it, and the failed ring is retried; it is never promoted past.
+- Every device is checked as if requested alone (scope, customer, access, readiness, not managed elsewhere); a ring
+  including one that can't take it is refused, naming the device.
+- **The canary is judged by its own detection rule**, not by winget's word: the agent must find the package
+  afterwards (`effective`). A canary that already had it proves nothing (`canary_proved_nothing`); choose another.
+- More failed devices in a ring than the **failure threshold** (0 by default) **pause** the deployment; a person
+  resumes it and the failed ring is retried, never promoted past.
 - After a ring passes it **soaks** (24 hours by default, 0 to 168) before the next may be requested.
 - An unreconciled uncertain device holds the gate.
 - **The catalog entry is frozen into the deployment.** If the entry is changed or archived afterwards, no further ring
@@ -157,20 +155,19 @@ There is no way to install from the device's Actions tab or by `POST /endpoints/
 ### Archiving an entry revokes it
 
 From 0.36, **Archive** first revokes the entry on the approval signer, for good (by entry id, write-once; nothing
-un-revokes it). The signer then refuses any install from it that isn't signed yet (`software_revoked`), and its signed
-revocation statement names the entry, so a 0.36 signed agent refuses an install from it that was signed **before** the
-archive and is still inside its window (`revoked`, final, before anything runs). An install not yet delivered is
-canceled by the portal with the reason *revoked*. **Uninstalls are not refused**: removing a withdrawn package is
-usually why it was archived.
+un-revokes it). The signer then refuses any unsigned install from it (`software_revoked`), and its signed revocation
+statement names the entry, so a 0.36 signed agent refuses an install signed **before** the archive and still inside
+its window (`revoked`, final, before anything runs). The portal cancels an undelivered install with the reason
+*revoked*. **Uninstalls are not refused**: removing a withdrawn package is usually why it was archived.
 
-If a signer is configured and doesn't confirm the revocation, nothing is archived (`APPROVAL_SIGNER_REFUSED`): archiving
-in the portal alone would leave delivered plans runnable. Every software plan now names its entry
-(`display.software.entryId`); the signer refuses one that doesn't (`software_entry_missing`), and so does the agent.
+If a configured signer doesn't confirm the revocation, nothing is archived (`APPROVAL_SIGNER_REFUSED`): archiving in
+the portal alone would leave delivered plans runnable. Every software plan names its entry
+(`display.software.entryId`); the signer and the agent refuse one that doesn't (`software_entry_missing`).
 
 The statement, its freshness rule (a plan runs only with a statement at least as new as its signature; otherwise it
-waits, `revocations_stale`) and why it fails closed are in
-[Script library → Revocation](script-library.md#revocation). It takes effect only on devices running a 0.36 signed
-agent build published with the owner's keys.
+waits, `revocations_stale`) and why it fails closed are in [Script library → Revocation](script-library.md#revocation).
+It takes effect only on devices running a 0.36 signed agent build published with the owner's keys.
+
 
 **Entries archived before 0.36 were never revoked on the signer.** Revoke them there once after upgrading:
 
@@ -186,9 +183,8 @@ $S software revoke --entry <entry id> --reason "why"  # one-way
 Installing or uninstalling an entry on one device, and requesting a deployment's ring, take **Schedule**: a date
 and time in a named zone, up to 14 days ahead, as the signed plan's `notBefore`. To keep a package installed on a
 schedule (every few hours, daily, weekly or monthly), choose **On a schedule…** on the entry and make an
-[automation schedule](automation.md). It is approved once on the signer for that entry's revision. Archiving the
-entry, which revokes it on the signer, stops every later run, and changing the entry needs a new revision of the
-schedule.
+[automation schedule](automation.md), approved once on the signer for that entry's revision. Archiving the entry
+(which revokes it) stops every later run; changing the entry needs a new revision of the schedule.
 
 ## Searching the winget catalog (0.41)
 
@@ -199,11 +195,11 @@ downloads: `https://cdn.winget.microsoft.com/cache/source2.msix`, an MSIX (a zip
 - It is read **at most once a day** (a failed read is retried after an hour), by one bounded GET of that fixed URL:
   no credentials or cookies, **no redirects followed**, 60 seconds, at most 32 MB downloaded and 128 MB unpacked,
   the database's CRC checked. The database is written to a private temporary directory, read with the `sqlite3`
-  tool (read-only, two fixed queries, an argument array) and deleted. The server needs `sqlite3` installed
-  (`apt install sqlite3`); without it the read fails and says so.
+  tool (read-only, two fixed queries, an argument array) and deleted. Without `sqlite3` installed
+  (`apt install sqlite3`) the read fails and says so.
 - The rows replace the stored copy in one transaction, so a failed read leaves the previous copy searchable, with
-  the reason on the catalog page. Package ids that could not be a plan's `packageId` are skipped and counted; a
-  version the agent would refuse is listed but **not installable from here**.
+  the reason on the catalog page. Ids that could not be a plan's `packageId` are skipped and counted; a version the
+  agent would refuse is listed but **not installable from here**.
 - Nothing in the index is installed or trusted. It is only what you search.
 - A Platform Admin can read it now with **Read the index now** on Automation → Software catalog (refused within an
   hour of the last read, `INDEX_FRESH`, and audited). `WINGET_INDEX_SWEEP=off` stops the daily read in that
@@ -212,16 +208,14 @@ downloads: `https://cdn.winget.microsoft.com/cache/source2.msix`, an MSIX (a zip
 Search is on the device's Software tab (**Managed software**) and on Automation → Software catalog. It needs
 View devices, and takes letters, digits, spaces and `. + _ -`.
 
-Both places show where the index stands (0.42): when it was last read, how many packages, the last error, and when
-the sweep will next read it — with **Read the index now** right there for a Platform Admin. An index that has never
-been read says *the winget catalog is empty on this server*, and a search against it says the index is empty rather
-than that nothing matched. (In production the index first filled with 0.41.1; 0.41.0 refused the real file, and the
-page said nothing useful.)
+Both places show where the index stands (0.42): when it was last read, how many packages, the last error, when the
+sweep will next read it, and **Read the index now** for a Platform Admin. An index never read says *the winget
+catalog is empty on this server*, and a search against it says the index is empty rather than that nothing matched.
 
 Results are ranked (0.42): an exact name, moniker or id first; then a name that **starts with the query as a whole
 word** (*Notepad++* for `notepad`); then the query as a whole word anywhere in the name (*Windows Notepad*); then a
 name that merely starts with it (*Notepad2*); then an id segment or moniker; then any substring. Ties go to the
-shorter name, then the id. 0.41 put Notepad2, NotepadsApp and Notepad3 ahead of Notepad++ for `notepad`.
+shorter name, then the id.
 
 ### One click: Install
 
@@ -240,13 +234,13 @@ shorter name, then the id. 0.41 put Notepad2, NotepadsApp and Notepad3 ahead of 
    product code changes with its version). With no product code, an exact display-name rule. With neither, it is
    refused (`NO_DETECTION`): add it by hand with a rule you write.
 4. **Uses or makes the catalog entry.** An entry already pinned to exactly that version and installer (global or the
-   customer's own) is used as it is. Otherwise the customer's own entry is created, or moved to that version, with
-   the hash source **winget-pkgs**. That is a catalog change: only the customer's Business Owner or a Platform Admin,
-   with a fresh sign-in, audited as `SOFTWARE_CATALOG_CREATED` / `_UPDATED` with `via: one_click`. A technician can
-   one-click a package the catalog already has, not add one. The customer's entry for the **same version** is never
-   repinned to another installer (another architecture, or over a pasted hash): `ENTRY_PINS_ANOTHER_INSTALLER`.
-5. **Requests the install** exactly as **Install** on the entry does: a one-device deployment, high risk, approved
-   on the signer (or signed at once in direct mode, after a fresh sign-in).
+   customer's) is used as it is. Otherwise the customer's own entry is created, or moved to that version, with hash
+   source **winget-pkgs**: a catalog change, so only the customer's Business Owner or a Platform Admin, with a fresh
+   sign-in, audited as `SOFTWARE_CATALOG_CREATED` / `_UPDATED` with `via: one_click`. A technician can one-click a
+   package the catalog already has, not add one. The customer's entry for the **same version** is never repinned to
+   another installer (another architecture, or over a pasted hash): `ENTRY_PINS_ANOTHER_INSTALLER`.
+5. **Requests the install** as **Install** on the entry does: a one-device deployment, high risk, approved on the
+   signer (or signed at once in direct mode, after a fresh sign-in).
 
 The agent's side is unchanged: it downloads with winget, hashes the installer itself and refuses a mismatch.
 
@@ -254,8 +248,7 @@ The agent's side is unchanged: it downloads with winget, hashes the installer it
 
 ## Building a catalog by selection (0.43)
 
-Automation → Software catalog lists **the whole winget index as a table**, filled as soon as the page opens. You no
-longer have to guess a name to search for.
+Automation → Software catalog lists **the whole winget index as a table**, filled as soon as the page opens.
 
 - **Columns:** name, publisher, package id, latest version, and **In catalog**. *In catalog* says which catalog
   already holds the package and the version pinned there: *in global catalog · 24.09*, or *in Acme catalog · 24.08*.
@@ -274,20 +267,19 @@ longer have to guess a name to search for.
 - A Business Owner always builds their own customer's catalog.
 - Anyone else who can view devices sees the table and its marks, but has no checkboxes.
 
-**Tick rows, then choose Add N selected to *target***. That sends one request (`POST software/winget/catalog/bulk`)
-of at most **25 packages**. It needs one fresh sign-in, and is limited to three a minute, because each package means
-one manifest read from raw.githubusercontent.com. Each package goes through the same path as *Add to catalog*: its
-manifest is read, the machine-wide x64 installer is chosen, a detection rule is derived, and the entry is written. Each
-entry added is audited as `SOFTWARE_CATALOG_CREATED` with `via: bulk`.
+**Tick rows, then choose Add N selected to *target***: one request (`POST software/winget/catalog/bulk`) of at most
+**25 packages**, after one fresh sign-in, limited to three a minute because each package means one manifest read
+from raw.githubusercontent.com. Each package goes the same path as *Add to catalog* (manifest read, machine-wide x64
+installer chosen, detection rule derived, entry written) and is audited as `SOFTWARE_CATALOG_CREATED` with
+`via: bulk`.
 
 ![Automation → Software catalog: the winget table with three packages ticked and Add 3 selected to the global catalog](screenshots/guide/winget-browse.png)
 
-1. **Catalog to build** — *Global catalog* or a customer (a Business Owner always builds their own).
-2. **Filter** — name, publisher or package id, best match first.
-3. **A–Z** — only names starting with that letter; **#** for the rest.
-4. **A ticked row** — the header box ticks the whole page.
-5. **Add N selected** — one request for up to 25 packages, after confirming it is you. (*Remove N* sits beside it
-   when ticked rows are already in the catalog.)
+1. **Catalog to build**, as above.
+2. **Filter**: name, publisher or package id.
+3. **A–Z**, and **#** for the rest.
+4. **A ticked row**: the header box ticks the whole page.
+5. **Add N selected**, after confirming it is you (*Remove N* beside it when ticked rows are already in the catalog).
 
 The documentation server holds a small sample of the index, so its table is short; a real one lists every package
 winget's community source does, about 16,000.
@@ -313,12 +305,13 @@ The rules are the existing catalog rules:
 - naming another customer's catalog, to add to it or to mark the table with it, is `404`, as if the customer did not
   exist.
 
-If the index has never been read, or was last read more than two days ago, the banner above the table says so. An
-empty table always says why: the index is empty, or nothing matches the filter.
+A banner above the table says when the index has never been read, or not for over two days. An empty table says
+why: the index is empty, or nothing matches the filter.
 
-On a device's **Software tab** (0.43), *Managed software* now lists the device's catalog first: the customer's
-entries and the global ones, each marked *this customer* or *global*. Each has **Install** (and **Uninstall**), with a
-filter once there are more than eight. The winget search is below the list, for anything not yet in the catalog.
+
+On a device's **Software tab** (0.43), *Managed software* lists the device's catalog first, each entry marked *this
+customer* or *global*, with **Install** (and **Uninstall**) and a filter beyond eight. The winget search below it is
+for anything not yet in the catalog.
 
 ## Uninstalling any installed program (0.41)
 
@@ -343,28 +336,27 @@ each program that can be removed without someone at the device:
 | **RustDesk** or **Rem0te** (0.42) | Nothing, whatever the key registers: refused, `protected_program`. Removing RustDesk is how a device is cut off from remote help. The portal refuses first (`PROTECTED_PROGRAM`) and never offers it |
 
   The result is **succeeded only if the key is gone afterwards** (an NSIS uninstaller returns at once, so the agent
-  waits up to two minutes for the key to go). msiexec's 3010 / 1641 is `restart_required`; the device is not
-  restarted. A key that stays is `not_effective`, a non-zero exit with the key still there `uninstall_failed`, and an
-  uninstaller still running after 30 minutes is stopped and reported `uncertain` (`timeout`).
+  waits up to two minutes for the key to go). msiexec's 3010 / 1641 is `restart_required`, with no restart. A key
+  that stays is `not_effective`, a non-zero exit with the key still there `uninstall_failed`, and an uninstaller
+  still running after 30 minutes is stopped and reported `uncertain` (`timeout`).
 - It is **high impact**, one device per plan, never from the Actions tab (`ACTION_NOT_DIRECT`) and never offered to
   ClientSt0r. Two approvers, or direct mode, as for any software plan. Devices whose applications ConfigMgr or Intune
   manage refuse it (`managed_elsewhere`).
 - What the program's own uninstaller does is the program's. rem0te did not write it and cannot vouch for it; the
   dialog says so. It may remove settings and data for every user.
 
-The inventory reports each program's key, view, and whether it registers a silent uninstall or is an MSI from agents
-built from 0.41. Until a device sends its next full inventory (about every six hours), programs show *cannot
+From agents built from 0.41 the inventory reports each program's key, view, and whether it registers a silent
+uninstall or is an MSI. Until a device's next full inventory (about every six hours), programs show *cannot
 uninstall from here* with the reason. The console only offers; the device reads the key again and decides.
 
 From 0.42 the inventory collector also reports the **removal kind** it recognises for each key — `msi`, `quiet`,
-`inno`, `nsis`, `chromium`, or `office`, `driver`, `none` when there is no silent form — by the same rules as the
-agent. Both are tested against one fixture of real-world keys (`tools/windows-installer/internal/action/testdata/removal-kinds.json`),
-so **Uninstall** appears exactly where the device would act. The kind is a hint: the device reads the key again
-and decides itself.
+`inno`, `nsis`, `chromium`, or `office`, `driver`, `none` when there is no silent form — by the agent's rules. Both
+are tested against one fixture of real-world keys (`tools/windows-installer/internal/action/testdata/removal-kinds.json`),
+so **Uninstall** appears exactly where the device would act; the kind is only a hint.
 
-When the inventory predates that — no keys at all (an agent before 0.41) or keys without kinds (the 0.41 collector) —
-the list shows **one banner with Refresh inventory** instead of the same reason on every row. The collector arrives
-with the agent install, so if a refresh does not change the banner, update the agent on that device.
+An older inventory (no keys, before 0.41, or no kinds, the 0.41 collector) shows **one banner with Refresh
+inventory** instead of a reason on every row. The collector arrives with the agent install, so if a refresh does not
+change the banner, update the agent on that device.
 
 ## Curated applications (0.255)
 
@@ -384,23 +376,22 @@ The list is a reviewed data file in the repository; its schema, and how to add a
 [Curated application catalog format](software-catalog-format.md).
 
 **Install** on a device's Software tab is the [one-click install](#one-click-install) and nothing else: the server
-reads the package's manifest, pins the installer's SHA-256, makes or reuses this customer's catalog entry (with the
-curated detection rule and name; audited `via: curated`) and requests `windows.software.install@1` for that device,
-approved like any other. The request names a catalog id, never a package id or URL. A device whose agent is older
-than 0.255 has no publisher check, so a curated install there is refused (`AGENT_TOO_OLD_FOR_PUBLISHER_CHECK`). For an entry whose vendor and
-winget keep older versions, **Install an older version…** names one; installing an older version over a newer one
-is reported as already installed, so uninstall the newer one first (two requests, each approved). Like any one-click
-install of another version, it moves this customer's catalog entry for the package to that version. An entry with no
-vendor rollback refuses an older version (`NO_VENDOR_ROLLBACK`).
+reads the manifest, pins the installer's SHA-256, makes or reuses this customer's catalog entry (with the curated
+detection rule and name; audited `via: curated`) and requests `windows.software.install@1` for that device, approved
+like any other. The request names a catalog id, never a package id or URL. An agent older than 0.255 has no
+publisher check, so a curated install there is refused (`AGENT_TOO_OLD_FOR_PUBLISHER_CHECK`). Where the vendor and
+winget keep older versions, **Install an older version…** names one; over a newer one it is reported as already
+installed, so uninstall the newer one first (two requests, each approved). As any one-click install of another
+version, it moves this customer's entry to that version. An entry with no vendor rollback refuses an older version
+(`NO_VENDOR_ROLLBACK`).
 
-**The publisher is checked on the device.** The agent holds the curated list's signer names compiled in, so the
-expected signer arrives in the signed agent release and the plan's five parameters are unchanged. For a package the
-list names, after the hash and manifest checks (step 5 below) and before winget's settings or install are touched,
-the agent checks the downloaded installer's Authenticode signature: it must be valid (WinVerifyTrust: unmodified,
-chaining to a trusted root, not revoked, the whole chain checked) and signed by one of the entry's names, compared
-exactly. Anything else is refused and nothing runs. This applies to that package however it was requested,
-including from the winget search or a catalog entry made before 0.255. A package the list does not name is
-installed as before, hash-pinned only.
+**The publisher is checked on the device.** The curated list's signer names are compiled into the agent, so the
+expected signer arrives in the signed agent release and the plan's five parameters are unchanged. For a listed
+package, after the hash and manifest checks (step 5 below) and before winget's settings or install are touched, the
+agent checks the downloaded installer's Authenticode signature: valid (WinVerifyTrust: unmodified, chaining to a
+trusted root, not revoked, the whole chain checked) and signed by one of the entry's names, compared exactly.
+Anything else is refused and nothing runs, however the package was requested (the winget search, or a catalog entry
+made before 0.255). An unlisted package is installed as before, hash-pinned only.
 
 > **Not run on Windows.** The Authenticode check is Windows code (`software_signature_windows.go`) that has been
 > compiled and vetted for Windows but never run there; the decision is tested on Linux against a simulated check.
@@ -417,10 +408,11 @@ checks every parameter against the same charsets again, before using any of them
 1. **Is something else managing applications?** The ConfigMgr client (`CcmExec`) or the Intune Management Extension
    means **refused, `managed_elsewhere`**. winget is not asked anything.
 2. **Find winget for SYSTEM.** App Installer is an MSIX package, so SYSTEM has no `winget` on its PATH. The agent
-   looks for the provisioned `Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe` folder under
-   `%ProgramFiles%\WindowsApps`, takes the newest, refuses a reparse point, and runs that `winget.exe` by its absolute
-   path. If it isn't there, the answer is **not executed, `winget_unavailable`**: the agent installs nothing to get
-   it. winget older than 1.7 (no `winget download`) is `winget_too_old`.
+   takes the newest provisioned `Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe` folder under
+   `%ProgramFiles%\WindowsApps`, refuses a reparse point, and runs that `winget.exe` by its absolute path. Without
+   it the answer is **not executed, `winget_unavailable`**; the agent installs nothing to get it. winget older than
+   1.7 (no `winget download`) is `winget_too_old`.
+
 3. **Detect before.** If the package is already installed at an accepted version, the outcome is **`no_change`** and
    nothing else runs. For an uninstall, the same happens when it is absent.
 4. **Download** into `…\actions\software\<job>` under the agent's SYSTEM-only state directory:
@@ -443,9 +435,9 @@ checks every parameter against the same charsets again, before using any of them
    The download must hold exactly one manifest, and it is hashed when it is verified and again just before the
    install (a change is **refused, `manifest_changed`**). winget downloads the installer that manifest names and
    refuses it unless its SHA-256 is the pinned one the manifest declares: **refused, `hash_mismatch`**, nothing run.
-   Before 0.184 the install was `winget install --id … --version … --exact --source winget`, which looked the
-   version up in the source again; winget-pkgs edits manifests in place, so a manifest changed between the download
-   and the install would have installed bytes nobody approved (`docs/SECURITY-AUDIT.md`, W-M2).
+   Before 0.184 the install (`winget install --id … --version … --exact --source winget`) looked the version up in
+   the source again, and winget-pkgs edits manifests in place, so a manifest changed between download and install
+   would have installed bytes nobody approved (`docs/SECURITY-AUDIT.md`, W-M2).
 
    Installing from a local manifest needs winget's `LocalManifestFiles` admin setting. The agent reads it
    (`winget settings export`); when it is off, the agent turns it on for this install only
@@ -470,13 +462,13 @@ appears.
 **Timeouts.** `--version` 30 s, download 20 min, install 30 min, uninstall 20 min.
 
 - An install or uninstall that times out is killed and reported **uncertain, `timeout`**, with what detection sees
-  then. The installer may have changed the device, so a person checks it and **reconciles** before anything more is
+  then. The installer may have changed the device, so a person checks and **reconciles** before anything more is
   requested there.
 - A download that times out is **failed, `download_failed`**: nothing was installed.
 
-The journal records each step (`downloading`, `verifying`, `installing`, `detecting`), and a re-delivered plan is
-answered from the journal. A [containment](containment.md) pause holds an approved plan at the portal. The agent
-refuses with `paused` under a signed pause, before winget is asked anything.
+The journal records each step (`downloading`, `verifying`, `installing`, `detecting`) and answers a re-delivered
+plan. A [containment](containment.md) pause holds an approved plan at the portal; under a signed pause the agent
+refuses with `paused` before winget is asked anything.
 
 ### Who verifies what
 
@@ -489,16 +481,15 @@ refuses with `paused` under a signed pause, before winget is asked anything.
 | That the bytes `winget install` runs match the source manifest | **winget** | Its own hash check, which the agent never overrides |
 | That the package is installed afterwards | The **agent** | The detection rule |
 
-**The residual gap.** `winget install` downloads the installer again from the source. The agent hashed the copy that
+**The residual gap.** `winget install` downloads the installer again from the source. The agent hashed the copy
 `winget download` fetched moments earlier; winget checks the copy it installs against the source's manifest. Between
-those two steps, an edit to the source manifest pointing at different bytes, with a matching hash, would be installed
-by winget, and the agent would not have hashed those bytes. Installing the agent's own verified copy
-(`winget install --manifest`) would close the window. It needs winget's `LocalManifestFiles` admin setting turned on
-machine-wide, which lets anyone with admin rights install from any local manifest, so it wasn't used. The window is
-seconds long and needs a change to the winget community repository. The detection rule still has to confirm the
-result. **This gap is accepted as documented (0.36.1 decision)**, and `LocalManifestFiles` stays off: turning it on
-would trade a seconds-long window that needs a repository compromise for a standing, machine-wide way for any local
-administrator to install from an arbitrary manifest.
+those steps, an edit to the source manifest pointing at different bytes with a matching hash would be installed by
+winget, bytes the agent never hashed. Installing the agent's own verified copy (`winget install --manifest`) would
+close the window, but needs winget's `LocalManifestFiles` admin setting on machine-wide, letting anyone with admin
+rights install from any local manifest. The window is seconds long, needs a change to the winget community
+repository, and the detection rule still has to confirm the result. **This gap is accepted as documented (0.36.1
+decision)**, and `LocalManifestFiles` stays off: turning it on would trade that window for a standing, machine-wide
+way for any local administrator to install from an arbitrary manifest.
 
 **Dependencies are not installed** (`--skip-dependencies`). A package that needs another one needs that one as its
 own catalog entry, installed first.
@@ -525,24 +516,19 @@ The device's Software tab shows the same state per entry, with its evidence and 
 
 ## Refusals and results
 
-From 0.95 a deployment's page explains each device's result in words, from
-the reason its agent reported: what happened, and what to do (for example,
-*the installer's hash did not match: nothing was installed; confirm the new
-hash from winget-pkgs and change the catalog entry*). Every reason in the
-agent's `software.go` has an explanation, checked by
-`unit-automation-guide.mjs`; a reason it does not know is shown in its own
-words. The catalog gains a search box, filters (scope, hash source,
-detection rule) and per-entry *Details*.
+From 0.95 a deployment's page explains each device's result in words, from the reason its agent reported: what
+happened, and what to do (for example, *the installer's hash did not match: nothing was installed; confirm the new
+hash from winget-pkgs and change the catalog entry*). Every reason in the agent's `software.go` has an explanation,
+checked by `unit-automation-guide.mjs`; an unknown reason is shown in its own words. The catalog has a search box,
+filters (scope, hash source, detection rule) and per-entry *Details*.
 
 ![The catalog searched for Firefox, with the entry's details open: pinned version, publisher, installer hash and where it came from, compatibility, prerequisites, detection rule and approval](screenshots/guide/catalog-details.png)
 
 1. Search by name, package id, publisher or version.
-2. Filters for scope, where the hash came from and the detection rule. They only narrow the list the page has
-   already loaded.
+2. Filters, which only narrow the list the page has already loaded.
 3. How many entries are shown out of how many.
-4. **Details**: the pinned version, the installer's SHA-256 and where it came from, what a device needs, how
-   success is detected, and that adding an entry approves nothing.
-
+4. **Details**: the pinned version, the installer's SHA-256 and its source, what a device needs, how success is
+   detected, and that adding an entry approves nothing.
 
 | Code | Where | Meaning |
 |---|---|---|
