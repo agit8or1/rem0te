@@ -4959,6 +4959,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'integration/integration-admin.controller.ts': ['technicians.manage'],
     'monitoring/monitoring.controller.ts': ['monitoring.autoticket', 'monitoring.notify'],
     'monitoring/alert-quality.controller.ts': ['monitoring.qualityrule'],
+    // 0.321 (§338; the owner's decision of 2026-12-29): changing a customer's event log collection policy. Reading never asks.
+    'event-log-collection/event-collection.service.ts': ['monitoring.eventcollect'],
     // 0.270 (§273): changing the server probe allowlist (asks by default).
     'network-monitors/network-monitors.service.ts': ['network.allowlist'],
     'offboarding/offboarding.controller.ts': ['permissions.change'],
@@ -5011,6 +5013,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'msa/msa-cutover-runs.controller.ts': ['msa.cutover'],
     // 0.124 (§117): granting a security finding exception. Ending one never asks.
     'security-center/security-exceptions.service.ts': ['security.exception'],
+    // 0.319 (§331): granting an installation health exception (the installation's, or a customer's). Ending one never asks.
+    'security-center/installation-health.service.ts': ['security.exception', 'server.security'],
     // 0.141 (§133): a customer's score weights.
     'security-center/security-score-weights.service.ts': ['security.weights'],
     // 0.143 (§135): granting a vulnerability exception.
@@ -7885,6 +7889,19 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && pal.includes("\\$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe'")
       && pal.includes("\\$w32tm = Join-Path ([Environment]::SystemDirectory) 'w32tm.exe'") && (bare.match(/New-Object/g) ?? []).length === 1 && /New-Object System\.Net\.Sockets\.TcpClient\n/.test(pal),
     `${calls.length} call operator(s)`);
+  // 0.321 (sec.device-control-citool; the owner's decision of 2026-12-29, disclosed in 0.321's changelog and §86's
+  // paragraph): a third process, System32's CiTool.exe with the fixed argument line -lp -json, started once without the
+  // call operator so that it can be stopped after 15 seconds; its output bounded to 256 KB; nothing else starts one.
+  const citFn = pal.slice(pal.indexOf('function Get-Rem0tePalCiPolicies {'), pal.indexOf('\n}\n', pal.indexOf('function Get-Rem0tePalCiPolicies {')));
+  check('palette (0.321): CiTool is System32\'s, started once with the one fixed argument line -lp -json, stopped after 15 seconds, its output bounded; no other process start',
+    citFn.length > 1500
+      && pal.split("try { \\$citool = Join-Path ([Environment]::SystemDirectory) 'CiTool.exe' } catch { \\$citool = \\$null }").length === 2
+      && pal.split("\\$ciPsi = [Diagnostics.ProcessStartInfo]@{ FileName = \\$citool; Arguments = '-lp -json'; UseShellExecute = \\$false; RedirectStandardOutput = \\$true; CreateNoWindow = \\$true }").length === 2
+      && pal.split('\\$ciProc = [Diagnostics.Process]::Start(\\$ciPsi)').length === 2 && (pal.match(/Diagnostics\.Process\]::Start|ProcessStartInfo|\.Kill\(/g) ?? []).length === 3
+      && citFn.includes('if (-not \\$ciProc.WaitForExit(15000)) {') && citFn.includes('if (\\$txt.Length -gt 262144)') && citFn.includes('if (\\$pols.Count -ge 64) { continue }')
+      && !/FriendlyName = |VersionString|\$Matches\[0\]/.test(citFn.replace(/^\s*#.*$/gm, '')) && /appControlPolicies = \(Get-Rem0tePalCiPolicies\);/.test(pal)
+      && /if \(!PALETTE_CITOOL_LINES\.every\(\(l\) => code\.split\(l\)\.length === 2\)\)/.test(ws) && /export const CITOOL_MIN_AGENT = '0\.321\.0';/.test(cat),
+    'windows-script.ts Get-Rem0tePalCiPolicies / assertPaletteBlockSafe; catalog.ts CITOOL_MIN_AGENT');
   // One host-name rule in three places (TS source literals unescaped once).
   const tsRe = /export const HOSTNAME_RE_SOURCE = '([^']+)';/.exec(cat)?.[1]?.replace(/\\\\/g, '\\');
   const psRaw = /export const PALETTE_HOSTNAME_RE = '([^']+)';/.exec(ws)?.[1];
@@ -10352,7 +10369,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.269 (§272): application control reads its rule set and devices under security:view.
       // 0.284 (§291): the period summary leaves its security figures out for a reader without security:view.
       // 0.296 (§303, disclosed in its changelog): PROPOSED P33's protection group in the P10 summary is sent only to a technician holding security:view on the computer.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|integration\/revision3\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
+      // 0.319 (§331, disclosed in its changelog): installation health reads under security:view, then its own role rule.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|integration\/revision3\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/installation-health\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -10493,7 +10511,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.165 (§156): the work queue shows drift and expiring exceptions only to someone holding security:configure.
       // 0.170 (§160): security policy rollouts are previewed, proposed and decided under security:configure.
       // 0.269 (§272): application control's rule set, review and requests need security:configure for the whole customer.
-      && naming.every((f) => /rbac\/capabilities\.ts$|app-control\/app-control\.(service|controller)\.ts$|dashboard\/queue-causes\.service\.ts$|security-center\/security-(exceptions|findings|compliance|policies|policy-rollouts|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
+      // 0.319 (§331, disclosed in its changelog): installation health exceptions are granted and ended under security:configure.
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/installation-health\.(service|controller)\.ts$|app-control\/app-control\.(service|controller)\.ts$|dashboard\/queue-causes\.service\.ts$|security-center\/security-(exceptions|findings|compliance|policies|policy-rollouts|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
       && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
@@ -25440,6 +25459,229 @@ function literalDispatch(source, paths) {
       && read('docs/security-invariants.md').includes('§328 (0.317)') && read('docs/security-invariants.md').includes('2026-12-28') && read('docs/security-invariants.md').includes('**No\nrelease owner has published a real feed, and no real Windows computer has run\nit.**'),
     'ci.yml / run-e2e.sh / curatedfeed_test.go / docs');
   console.log('\n§328 Curated third-party update policies: approved once on the signer, versions and hashes only from the feed it verifies itself (0.317)');
+}
+
+{
+  // §329 (0.318): security transparency — the trust contract, the outbound inventory, build-tool telemetry off (sec.trust-contract, sec.outbound-inventory).
+  const ci = read('.github/workflows/ci.yml');
+  const lib = read('scripts/lib/trust-v1.mjs');
+  const gen = read('scripts/gen-trust.mjs');
+  const out = read('scripts/check-outbound.mjs');
+  const inst = read('deploy/scripts/install.sh');
+  const md = read('docs/security-invariants.md');
+  check('§329: CI runs unit-trust, gen-trust --check and check-outbound in the check job',
+    /\n {10}node scripts\/unit-trust\.mjs\n {10}node scripts\/gen-trust\.mjs --check\n {10}node scripts\/check-outbound\.mjs\n/.test(ci), 'ci.yml');
+  check('§329: verified needs evidence, an immutable link, a commit and a date; a non-pass check is never verified; tokens and private addresses are refused',
+    /verified needs evidence/.test(lib) && /immutable evidence link/.test(lib) && /verified needs the exact source commit/.test(lib) && /verified needs a review date/.test(lib)
+      && /cannot be verified/.test(lib) && /a GitHub token/.test(lib) && /a private IP address/.test(lib), 'scripts/lib/trust-v1.mjs');
+  check('§329: no pull request event is ever overlaid, a fork is refused, and gen-trust refuses to overlay in a pull_request job or onto a tracked file',
+    /export const OVERLAY_EVENTS = \['push', 'schedule', 'release', 'workflow_dispatch'\];/.test(lib) && /run\.headRepository !== doc\.repo/.test(lib)
+      && /run\.headSha !== check\.commit/.test(lib) && /\^pull_request\/\.test\(process\.env\.GITHUB_EVENT_NAME/.test(gen) && /outside the tracked outputs/.test(gen), 'trust-v1.mjs / gen-trust.mjs');
+  check('§329: check-outbound fails on an unlisted host, a listed host no code names, and a missing code reference, and scans deploy/ and the agents',
+    /new external destination/.test(out) && /is listed but no shipped code names it any more/.test(out) && /does not exist/.test(out)
+      && /'deploy'/.test(out) && /'tools\/windows-installer'/.test(out) && /'apps\/api\/src'/.test(out), 'scripts/check-outbound.mjs');
+  check('§329: the installer turns off Next.js telemetry and the Prisma update check before it builds',
+    inst.indexOf('export NEXT_TELEMETRY_DISABLED=1') > 0 && inst.indexOf('export CHECKPOINT_DISABLE=1') > 0
+      && inst.indexOf('export NEXT_TELEMETRY_DISABLED=1') < inst.indexOf('pnpm --filter api build')
+      && /export CHECKPOINT_DISABLE=1/.test(read('deploy/scripts/setup-db.sh')), 'deploy/scripts/install.sh, setup-db.sh');
+  check('§329: the paragraph cites the owner\'s task and says no network observation or live overlay has run',
+    md.includes('§329 (0.318)') && md.includes("the owner's task of 2026-12-29") && md.includes('**The inventory is a source review: no isolated network\nobservation has been run, and no result has been overlaid from a live run in\nCI.**'),
+    'docs/security-invariants.md');
+  console.log('\n§329 Security transparency: the shared trust contract, an outbound inventory CI holds to the code, and no build-tool telemetry (0.318)');
+}
+
+{
+  // §331 (0.319): installation health (sec.installation-health, docs/installation-health.md), apart from endpoint compliance.
+  const DIR = 'apps/api/src/security-center';
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const pure = read(`${DIR}/installation-health.ts`);
+  const svc = read(`${DIR}/installation-health.service.ts`);
+  const ctl = read(`${DIR}/installation-health.controller.ts`);
+  const mig = read('apps/api/prisma/migrations/0380_installation_health/migration.sql');
+  check('§331: installation-health.ts is pure; an unread source is unknown, every observed value is masked, an excepted check is never counted as pass',
+    !/^import\b/m.test(pure) && !/Date\.now\(|new Date\(|process\.|require\(|fetch\(/.test(code(pure))
+      && /const unknownOf = \(r: \{ why: string; at: string \}\): Observation => \(\{ status: 'unknown'/.test(pure)
+      && /status: o\.status, observed: maskText\(o\.observed\)/.test(pure)
+      && /if \(r\.exception\) \{ s\.excepted\+\+; continue; \}/.test(pure)
+      && /case 'backup\.database':\s*return \{ status: 'unknown'/.test(pure) && /case 'keys\.rotation_record':\s*return \{ status: 'unknown'/.test(pure),
+    'installation-health.ts');
+  const routes = [...ctl.matchAll(/((?:@[A-Za-z]+\([^)]*\)\s*)+)async (\w+)\(/g)].map((m) => ({ deco: m[1], name: m[2] }));
+  const reads = routes.filter((r) => /@Get\(/.test(r.deco));
+  const writes = routes.filter((r) => /@Post\(/.test(r.deco));
+  check('§331: three GETs under security:view, each declaring no step-up and no signing; two POSTs under security:configure; the grant names its step-up keys; no class-level exemption',
+    /@Controller\('security\/compliance\/installation-health'\)/.test(ctl) && /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && reads.length === 3 && reads.every((r) => /@NoStepUp\(\)/.test(r.deco) && /@NoSignedApproval\(\)/.test(r.deco) && /@RequireCapability\(CAP\.SECURITY_VIEW\)/.test(r.deco))
+      && writes.length === 2 && writes.every((r) => /@RequireCapability\(CAP\.SECURITY_CONFIGURE\)/.test(r.deco))
+      && /@StepUp\('security\.exception', 'server\.security'\)/.test(writes.find((r) => r.name === 'grant')?.deco ?? '')
+      && !/@NoStepUp\(\)\s*(@[A-Za-z]+\([^)]*\)\s*)*@Controller/.test(ctl),
+    `routes: ${routes.map((r) => r.name).join(', ')}`);
+  check('§331: scope() needs security:view first, refuses an API key and every technician, gives another customer a 404 and a Business User a 403; facts are cached only after it, by scope',
+    /async scope\(actor: ActorContext, customerId: string \| null\): Promise<Scope> \{\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_VIEW\);\s*if \(actor\.machine\) throw new ForbiddenException/.test(svc)
+      && /if \(actor\.technician\) \{\s*throw new ForbiddenException/.test(svc)
+      && /if \(customerId && customerId !== actor\.businessId\) throw new NotFoundException\('Customer not found'\);\s*if \(!own \|\| !isOwnerRole\(actor\.roleType\)\)/.test(svc)
+      && /private async build\(actor: ActorContext, q: IhQuery\) \{\s*const s = await this\.scope\(actor, q\.customerId\);/.test(svc)
+      && /const key = `\$\{s\.kind\}:\$\{s\.customer\?\.id \?\? '\*'\}`;/.test(svc) && (svc.match(/this\.factsOf\(/g) ?? []).length === 2
+      && /const host = s\.kind === 'installation' \? await this\.host\(q\.refresh\) : null;/.test(svc),
+    'installation-health.service.ts');
+  check('§331: never transmitted: no outbound call, webhook, integration or live event in the service; exports audited with logOrFail before they leave, meta scope and counts only',
+    !/fetch\(|axios|http\.request|https\.request|SecurityWebhook|webhook|Integration|EventEmitter|emit\(/.test(code(svc))
+      && /await this\.audit\.logOrFail\(\{\s*action: 'REPORT_EXPORTED'[\s\S]{0,400}meta: \{ report: 'installation-health', format: purpose, scope: s\.kind, rows: body\.checks\.length, hostRows: body\.host\?\.checks\.length \?\? 0, exceptions: body\.exceptions\.length \},\s*\}\);/.test(svc)
+      && svc.indexOf("action: 'REPORT_EXPORTED'") < svc.indexOf('redacted: true, purpose'),
+    'installation-health.service.ts');
+  check('§331: an exception needs a reason, an owner and an expiry of 1–365 days; 0380 holds the closed list, the scope rule, the cap, one open per check and an end-only trigger',
+    /const days = expiryDays\(body\.expiresInDays\);\s*if \(days === null\) throw new BadRequestException/.test(svc) && /if \(!ownerId \|\| !\(await this\.mayOwn\(ownerId, s\)\)\)/.test(svc)
+      && /export const IH_EXCEPTION_MAX_DAYS = 365;/.test(pure) && /"expiresAt" TIMESTAMP\(3\) NOT NULL/.test(mig) && /"expiresAt" <= "createdAt" \+ INTERVAL '365 days'/.test(mig)
+      && /"InstallationHealthException_scope_check" CHECK/.test(mig) && /CREATE UNIQUE INDEX "InstallationHealthException_open_key"[^;]*WHERE "endedAt" IS NULL;/.test(mig)
+      && /BEFORE UPDATE ON "InstallationHealthException"/.test(mig) && !/DELETE FROM|UPDATE "/.test(mig.replace(/BEFORE UPDATE ON/g, '')),
+    'installation-health.service.ts / 0380');
+  check('§331: CI runs the unit test, run-e2e.sh the security-center e2e, e2e-ui opens both pages; the paragraph says it has run only on scratch databases',
+    /run: node apps\/api\/scripts\/unit-installation-health\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-center\b/.test(read('scripts/run-e2e.sh'))
+      && /async function installationHealth\(/.test(read('apps/api/scripts/e2e-security-center.mjs'))
+      && /await go\(page, '\/security\/compliance\/installation-health'\);/.test(read('apps/web/scripts/e2e-ui.mjs')) && /await go\(page, '\/security\/compliance\/installation-health\/report'\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && read('docs/security-invariants.md').includes('§331 (0.319)') && read('docs/security-invariants.md').includes('**It has run only on scratch databases, never on a live\ninstallation.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§331 Installation health: owner or Platform Admin only, host details Platform Admin only, unknown never pass, masked, exceptions expire, audited, never sent (0.319)');
+}
+
+// §334 (0.320, sec.session-authz-timing): authorization changed during a
+// session. A console session is authorized from the database on every
+// request (the JWT names the person, not their rights); a narrowing of the
+// launch policy re-checks live Managed Secure Access sessions before it is
+// answered (the listener is awaited); both are measured, with timing, by
+// e2e suites run-e2e.sh runs. The trust page says what is NOT ended.
+{
+  const jwt = read('apps/api/src/auth/strategies/jwt.strategy.ts');
+  const sn = read('apps/api/src/security-controls/session-narrowing.ts');
+  const ms = read('apps/api/src/msa/msa-sessions.service.ts');
+  const t = read('apps/api/scripts/e2e-session-authz-timing.mjs');
+  const n = read('apps/api/scripts/e2e-msa-policy-narrowing.mjs');
+  const run = read('scripts/run-e2e.sh');
+  const page = read('docs/remote-access-trust.md');
+  check('§334: every request reads the person\'s status, Platform Admin flag and revocation point from the database (no rights cached in the token)',
+    /const user = await this\.prisma\.user\.findUnique\(\{[\s\S]{0,120}select: \{ id: true, status: true, isPlatformAdmin: true, sessionsValidAfter: true \}/.test(jwt)
+      && /if \(isRevoked\(payload\.iat, user\.sessionsValidAfter\)\)/.test(jwt), 'auth/strategies/jwt.strategy.ts');
+  check('§334: a narrowing awaits every listener, and Managed Secure Access listens with recheckLiveTerms',
+    /for \(const l of this\.listeners\) \{\s*try \{\s*await l\.fn\(e\);/.test(sn) && /this\.narrowing\?\.on\('msa', \(e\) => this\.recheckLiveTerms\(e\)\);/.test(ms), 'session-narrowing.ts / msa-sessions.service.ts');
+  check('§334: e2e-session-authz-timing drives four changes through their routes, fails if a probe started after the answer was allowed, refuses a non-scratch database and production ports, and run-e2e.sh runs it',
+    ['assignment_revoked', 'capabilities_narrowed', 'platform_admin_removed', 'user_suspended'].every((c) => t.includes(`race('${c}'`))
+      && t.includes("check(t.allowedStartedAfterAnswer === 0, `${label}: no probe that started after the change was answered was allowed`")
+      && /if \(!\/scratch\|test\/\.test\(dbName\)\)/.test(t) && /\[3000, 3001, 3201, 3202, 4000, 4001, 443\]\.includes\(PORT\)/.test(t)
+      && /SESSION_AUTHZ_API_PORT \?\? 4994/.test(t) && / session-authz-timing( |;)/.test(run), 'e2e-session-authz-timing.mjs / run-e2e.sh');
+  check('§334: e2e-msa-policy-narrowing records timing and checks every exceeding grant is revoked by the time the narrowing is answered (sweep paths excepted)',
+    /if \(!wait\) \{\s*check\(atAnswer\.every\(\(x\) => x\?\.state === 'revoked'\)/.test(n) && /revokedBeforeAnswer: !!row\.revokedAt && row\.revokedAt\.getTime\(\) <= answeredAt/.test(n), 'e2e-msa-policy-narrowing.mjs');
+  check('§334: the trust page says a Legacy session is not ended, consent binds preset technicians only, the terminal is not ended on access loss, and MSA is off by default',
+    page.includes('| Legacy RustDesk session | **Nothing ends it.**') && page.includes('**Only for preset technicians**')
+      && page.includes('**The shell or transfer itself is not ended by the loss**') && page.includes('`MSA_GRANTS=on`, which is off by default')
+      && read('docs/security-invariants.md').includes('§334 (0.320)'), 'docs/remote-access-trust.md / docs/security-invariants.md');
+  console.log('\n§334 Authorization changed mid-session: per-request console checks, awaited MSA re-checks, timed (0.320)');
+}
+
+// §335 (0.320, rel.release-assets-evidence): release assets. The one real
+// run (v0.191.2) failed to attach SHA256SUMS: gh outside the checkout had no
+// repository. GH_REPO is set; the tagged source is attached with provenance
+// and an SBOM attestation; SHA256SUMS is attested; a manual run signs only
+// from main. release-evidence.mjs writes signed-targets.sha256 only from a
+// repository it verified.
+{
+  const ra = read('.github/workflows/release-assets.yml');
+  const ev = read('scripts/release-evidence.mjs');
+  check('§335: release-assets.yml names the repository for gh, signs only on a published release or a manual run from main, and never on pull requests',
+    /\n      GH_REPO: \$\{\{ github\.repository \}\}\n/.test(ra) && /\n    if: github\.event_name == 'release' \|\| github\.ref == 'refs\/heads\/main'\n/.test(ra)
+      && !/pull_request/.test(ra) && (ra.match(/id-token: write/g) ?? []).length === 1 && (ra.match(/contents: write/g) ?? []).length === 1, 'release-assets.yml');
+  check('§335: the tagged source is archived from the tag and attested (provenance and SBOM), SHA256SUMS must list both made assets and is attested before it is attached',
+    /git archive --format=tar\.gz --prefix="rem0te-\$TAG\/" --output="\$RUNNER_TEMP\/assets\/rem0te-\$TAG-source\.tar\.gz" "refs\/tags\/\$TAG"/.test(ra)
+      && /attest-build-provenance@[0-9a-f]{40} # v[\d.]+\n        with:\n          subject-path: \$\{\{ runner\.temp \}\}\/assets\/rem0te-\*-source\.tar\.gz/.test(ra)
+      && /attest-sbom@[0-9a-f]{40} # v[\d.]+\n        with:\n          subject-path: \$\{\{ runner\.temp \}\}\/assets\/rem0te-\*-source\.tar\.gz\n          sbom-path:/.test(ra)
+      && /grep -q "  rem0te-\$TAG\.cdx\.json\$" "\$RUNNER_TEMP\/SHA256SUMS" && grep -q "  rem0te-\$TAG-source\.tar\.gz\$" "\$RUNNER_TEMP\/SHA256SUMS"/.test(ra)
+      && ra.indexOf('subject-path: ${{ runner.temp }}/SHA256SUMS') > 0 && ra.indexOf('subject-path: ${{ runner.temp }}/SHA256SUMS') < ra.indexOf('gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS"'),
+    'release-assets.yml');
+  check('§335: release-evidence.mjs lists signed targets only from a verified repository, in sha256sum form, refusing names outside the target charset, and CI tests it',
+    /export function signedTargetSums\(v\) \{\s*if \(!v\?\.verified \|\| !Array\.isArray\(v\.targets\)\) return null;/.test(ev)
+      && /const tsums = signedTargetSums\(signed\);\s*if \(tsums\?\.text\) files\['signed-targets\.sha256'\] = tsums\.text;/.test(ev)
+      && read('apps/api/scripts/unit-release-channel.mjs').includes('an unverified repository: no list at all, never a partial one')
+      && /run: node apps\/api\/scripts\/unit-release-channel\.mjs/.test(read('.github/workflows/ci.yml')), 'release-evidence.mjs / unit-release-channel.mjs / ci.yml');
+  check('§335: the verification page says SHA256SUMS was never attached before 0.320, names the failed run, and has no OS code signing claim',
+    read('docs/release-verification.md').includes('**Never attached so far.**') && read('docs/release-verification.md').includes('actions/runs/48832114626')
+      && read('docs/release-verification.md').includes('No Windows Authenticode signature and no Apple notarization exist for any binary.') && read('docs/security-invariants.md').includes('§335 (0.320)'),
+    'docs/release-verification.md / docs/security-invariants.md');
+  console.log('\n§335 Release assets: source archive, attested SHA256SUMS, signed-target checksums from a verified repository (0.320)');
+}
+
+// §336 (0.320, rel.msz-source-evidence): the source-evidence workflow runs on
+// pull requests without credentials and attests only on a push to main, after
+// checking the evidence is bound to the pushed commit.
+{
+  const mz = read('.github/workflows/msz-source-evidence.yml');
+  const jobs = mz.split(/\n  (?=[a-z-]+:\n)/);
+  const evJob = jobs.find((b) => b.startsWith('source-evidence:')) ?? '';
+  const atJob = jobs.find((b) => b.startsWith('attest-source:')) ?? '';
+  check('§336: top-level read-only; the evidence job has no permissions of its own and checks out without credentials; its artifact is kept 30 days',
+    /\npermissions:\n  contents: read\njobs:/.test(mz) && !/\n    permissions:/.test(evJob) && /persist-credentials: false/.test(evJob) && /retention-days: 30/.test(evJob), 'msz-source-evidence.yml source-evidence');
+  check('§336: only attest-source may sign, only on a push to main, after the checksums and the commit match the pushed SHA',
+    /\n    if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\n/.test(atJob) && /id-token: write/.test(atJob) && /attestations: write/.test(atJob)
+      && (mz.match(/id-token: write/g) ?? []).length === 1 && /sha256sum -c SHA256SUMS\s*\n\s*test "\$\(cat commit\.txt\)" = "\$GITHUB_SHA"/.test(atJob)
+      && /actions\/attest@[0-9a-f]{40}/.test(atJob) && read('docs/security-invariants.md').includes('§336 (0.320)') && read('docs/release-verification.md').includes('**expires after 30 days**'),
+    'msz-source-evidence.yml attest-source');
+  console.log('\n§336 Source evidence: no credentials on pull requests, attestation only on main, bound to the commit (0.320)');
+}
+
+{
+  // §337 (0.321): Security log redaction on the event monitor and the Event logs tab's fetch
+  // (mon.event-log-redaction-monitor-fetch), the owner's decision of 2026-12-29.
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const eng = read('apps/api/src/monitoring/engine.ts'), mon = read('apps/api/src/monitoring/monitoring.service.ts');
+  const inv = read('apps/api/src/endpoint-inventory/endpoint-inventory.service.ts');
+  const fetchFn = ws.slice(ws.indexOf('function Get-Rem0teEventLog(\\$p) {'), ws.indexOf('\n}\n', ws.indexOf('function Get-Rem0teEventLog(\\$p) {')));
+  const monBlk = ws.slice(ws.indexOf('# ---- Monitoring (0.29)'), ws.indexOf('# Apply a staged RustDesk upgrade.'));
+  check('§337: the heartbeat defines the collection table\'s Protect-Rem0teEventText before the fetch and the monitor, and both redact the Security log with it, before their clamps',
+    /export const EVENT_REDACT_FUNCTION = \(\(\) => \{\s*const a = EVENT_COLLECT_BLOCK\.indexOf\('function Protect-Rem0teEventText\('\);/.test(ws)
+      && /\$\{EVENT_REDACT_FUNCTION\}\nfunction Get-Rem0teEventLog\(\\\$p\) \{/.test(ws) && ws.indexOf('${EVENT_REDACT_FUNCTION}') < ws.indexOf('# ---- Monitoring (0.29)')
+      && fetchFn.includes("if (\\$logName -eq 'Security') { \\$m = Protect-Rem0teEventText \\$m }\n        elseif (\\$m.Length -gt 2000)")
+      && monBlk.includes("if (\\$ln -eq 'Security') { \\$m = Protect-Rem0teEventText \\$m }\n                if (\\$m.Length -gt 300)")
+      && monBlk.includes("if (\\$ln -eq 'Security') { \\$m5 = Protect-Rem0teEventText \\$m5 }\n                    if (\\$m5.Length -gt 300)"),
+    'windows-script.ts EVENT_REDACT_FUNCTION / Get-Rem0teEventLog / the monitor block');
+  check('§337: the server redacts again, from its own facts: a fetched page by the command\'s logName, a monitor\'s samples by the keys its own rules put on the Security log',
+    /import \{ redactSecurityEvent \} from '\.\.\/event-log-collection\/redact';/.test(eng) && /const security = !!asked\.securityKeys\?\.includes\(key\);\s*const msg = \(v: unknown\) => cleanStr\(security && typeof v === 'string' \? redactSecurityEvent\(v\) : v, LIMITS\.sampleChars\);/.test(eng)
+      && /message: msg\(x\.message\) \}\);/.test(eng)
+      && /securityKeys: \(cfg\?\.events \?\? \[\]\)\.filter\(\(e\) => e\.log === 'Security'\)\.map\(\(e\) => e\.key\)/.test(mon)
+      && /import \{ redactSecurityEvent \} from '\.\.\/event-log-collection\/redact';/.test(inv) && /const security = logName === 'Security';/.test(inv)
+      && /message: str\(security && typeof o\.message === 'string' \? redactSecurityEvent\(o\.message\) : o\.message, MAX_MESSAGE_CHARS\) \?\? null,/.test(inv)
+      && /result = \{ events: this\.sanitizeEvents\(payload\.events, \(cmd\.params as \{ logName\?: unknown \} \| null\)\?\.logName\) \};/.test(inv),
+    'monitoring/engine.ts sanitizeReport / monitoring.service.ts ingestReport / endpoint-inventory sanitizeEventLogPage');
+  const md = read('docs/security-invariants.md');
+  const para = md.slice(md.indexOf('§337 (0.321)'), md.indexOf('§337 (0.321)') + 3000);
+  check('§337: CI runs the unit suite and run-e2e.sh the e2e; the docs say technicians now see redacted Security text, and the paragraph cites the owner',
+    /run: node apps\/api\/scripts\/unit-event-log-redaction-paths\.mjs/.test(read('.github/workflows/ci.yml')) && /\bevent-log-collection\b/.test(read('scripts/run-e2e.sh'))
+      && /The Event logs tab\\?'s fetch: a Security page is stored redacted/.test(read('apps/api/scripts/e2e-event-log-collection.mjs'))
+      && para.includes("the owner's\ndecision of 2026-12-29") && para.includes('**Technicians now see redacted Security log text**')
+      && /technicians now see redacted Security log text/i.test(read('docs/event-log-search.md').replace(/\s+/g, ' ')),
+    'ci.yml / run-e2e.sh / e2e-event-log-collection.mjs / docs');
+  console.log('\n§337 Security log redaction on the event monitor and the fetch, on the device and the server (0.321)');
+}
+
+{
+  // §338 (0.321): changing a customer's event log collection policy asks for a fresh confirmation
+  // (monitoring.eventcollect), the owner's decision of 2026-12-29. Reading never asks.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
+  const ctl = strip(read('apps/api/src/event-log-collection/event-collection.controller.ts'));
+  const svc = read('apps/api/src/event-log-collection/event-collection.service.ts');
+  const set = svc.slice(svc.indexOf('  async setPolicy('), svc.indexOf('\n  }\n', svc.indexOf('  async setPolicy(')));
+  const get = svc.slice(svc.indexOf('  async getPolicy('), svc.indexOf('\n  }\n', svc.indexOf('  async getPolicy(')));
+  const at = ['await this.acl.assertBusinessInScope(actor, input.customerId);', 'this.assertMayConfigure(actor, b.id);', "assertFresh(freshMethod, { action: 'monitoring.eventcollect',", 'await this.prisma.$transaction('].map((x) => set.indexOf(x));
+  check('§338: the key is in the catalog (Monitoring & notifications, off by default like the other monitoring keys); the change asks it after scope and reach, before the transaction; the read never asks',
+    /\{ key: 'monitoring\.eventcollect', group: 'Monitoring & notifications', label: 'Event log collection', default: 'off',/.test(cat)
+      && at.every((i, n) => i > 0 && (n === 0 || i > at[n - 1])) && get.length > 50 && !/assertFresh/.test(get)
+      && /@StepUp\('monitoring\.eventcollect'\)\s*@Put\(\)\s*@RequireCapability\(CAP\.COMPUTERS_EVENT_LOGS\)\s*@RateLimit\(10\)\s*async set\(@Actor\(\) actor: ActorContext, @Body\(\) body: unknown, @Req\(\) req: Request\) \{\s*return \{ success: true, data: await this\.svc\.setPolicy\(actor, body, this\.fresh\(req\)\) \};/.test(ctl)
+      && /@NoStepUp\(\)\s*@NoSignedApproval\(\)\s*@ObjectScope\('customer', 'filtered'\)\s*@Controller\('event-logs\/collection'\)/.test(ctl) && (ctl.match(/@StepUp\(/g) ?? []).length === 1,
+    'confirm-catalog.ts / event-collection.controller.ts / event-collection.service.ts setPolicy, getPolicy');
+  const e2e = read('apps/api/scripts/e2e-event-log-collection.mjs');
+  const md = read('docs/security-invariants.md');
+  check('§338: the e2e proves it with every key asking (refused without, nothing written; the read not asked; allowed after a step-up); the paragraph cites the owner',
+    /await confirmEverythingAsks\(prisma\);/.test(e2e) && /'STEP_UP_REQUIRED'[\s\S]{0,200}=== 'monitoring\.eventcollect'/.test(e2e) && /reading the policy never asks/.test(e2e) && /r = await put\(F\.owen, \{\}\);/.test(e2e)
+      && md.includes('§338 (0.321)') && md.slice(md.indexOf('§338 (0.321)'), md.indexOf('§338 (0.321)') + 2500).includes("owner's decision of 2026-12-29"),
+    'e2e-event-log-collection.mjs / docs');
+  console.log('\n§338 Event log collection policy changes ask for a fresh confirmation; reading never does (0.321)');
 }
 
 if (failures.length > 0) {

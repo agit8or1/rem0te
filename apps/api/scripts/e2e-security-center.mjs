@@ -42,7 +42,7 @@ import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +71,7 @@ const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ip = () => `10.${(Math.random() * 250) | 0}.${(Math.random() * 250) | 0}.${1 + ((Math.random() * 250) | 0)}`;
 const J = (x) => JSON.stringify(x);
+const createHashHex = (raw) => createHash('sha256').update(raw).digest('hex');
 
 const env = {
   ...process.env, NODE_ENV: 'test', DATABASE_URL: DB, PORT: String(PORT),
@@ -446,6 +447,259 @@ async function all() {
     'three exports, three REPORT_EXPORTED rows, each with the tenant id among its filters', J(ta.map((x) => [x.resourceId, x.metadata?.filters])));
   const tmeta = J(ta.map((x) => x.metadata));
   check(!tmeta.includes('SC tenant two') && !tmeta.includes('SC-PCC'), 'and no tenant or device name in the audit meta', tmeta.slice(0, 300));
+
+  await installationHealth({ tenant, A, B, C, siteN, admin, ownerA, ownerB, userNo, userSec, techOne, s });
+}
+
+// ── 0.319 (§331, sec.installation-health): installation health ─────────────
+const IH = '/security/compliance/installation-health';
+async function call(method, p, { s, business, body, bearer } = {}) {
+  await sleep(40);
+  const h = { 'content-type': 'application/json', 'x-forwarded-for': ip() };
+  if (s) h.cookie = s.stepUp ? `${s.cookie}; step_up=${s.stepUp}` : s.cookie;
+  if (business) h['x-rem0te-business'] = business;
+  if (bearer) h.authorization = `Bearer ${bearer}`;
+  const r = await fetch(`${BASE}${p}`, { method, headers: h, body: body === undefined ? undefined : J(body) });
+  const text = await r.text(); let j; try { j = JSON.parse(text); } catch { j = text; }
+  return { status: r.status, body: j, data: j?.data, text, headers: r.headers };
+}
+const byCheck = (v) => Object.fromEntries((v?.checks ?? []).map((c) => [c.id, c]));
+
+async function installationHealth({ tenant, A, B, C, siteN, admin, ownerA, ownerB, userNo, userSec, techOne, s }) {
+  section('Installation health (0.319, §331): every identity, two businesses, temporary, expired and revoked grants, an API key');
+  const hash = await argon2.hash(PW, { type: argon2.argon2id });
+  const mk = async (tag) => {
+    const u = await prisma.user.create({ data: { email: `sc-ih-${tag}-${sfx}@test.invalid`, passwordHash: hash, firstName: 'IH', lastName: tag, status: 'ACTIVE' } });
+    created.users.push(u.id);
+    return u;
+  };
+  const techTemp = await mk('tech-temp');
+  const techExpired = await mk('tech-expired');
+  const techRevoked = await mk('tech-revoked');
+  const HOUR_AHEAD = new Date(Date.now() + 4 * HOUR);
+  await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: A.id, userId: techTemp.id, capabilities: ['computers:view', 'security:view', 'security:configure'], expiresAt: HOUR_AHEAD, reason: 'IH temporary grant' } });
+  const expiring = await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: A.id, userId: techExpired.id, capabilities: ['computers:view', 'security:view'], expiresAt: HOUR_AHEAD } });
+  const revoking = await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: A.id, userId: techRevoked.id, capabilities: ['computers:view', 'security:view'] } });
+  // ownerB is also a technician in A, with security:view and security:configure on every device: an owner elsewhere is not an owner here.
+  await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: A.id, userId: ownerB.id, capabilities: ['computers:view', 'security:view', 'security:configure'] } });
+  const t = { temp: await login(techTemp.email), expired: await login(techExpired.email), revoked: await login(techRevoked.email) };
+  // Business B: one API key that never expires (fails B's hygiene). Business A: one key with an expiry, used through the public API shape below.
+  const rawA = `rk_${randomBytes(24).toString('hex')}`;
+  const keyA = await prisma.apiKey.create({ data: { tenantId: tenant.id, customerId: A.id, createdById: ownerA.id, name: `IH key A ${sfx}`, keyHash: createHashHex(rawA), keyPrefix: rawA.slice(0, 12), scopes: ['security:read', 'devices:read'], expiresAt: new Date(Date.now() + 30 * DAY) } });
+  const keyB = await prisma.apiKey.create({ data: { tenantId: tenant.id, customerId: B.id, createdById: ownerB.id, name: `IH key B ${sfx}`, keyHash: createHashHex(`rk_${randomBytes(24).toString('hex')}`), keyPrefix: 'rk_00000000', scopes: ['devices:read'] } });
+  created.apiKeys = [keyA.id, keyB.id];
+  // Confirm it is you, before ownerA has an authenticator (the scratch stack sets every confirmation to ask).
+  const fresh = async (sess) => {
+    const r = await fetch(`${BASE}/auth/step-up`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip(), cookie: sess.cookie }, body: J({ password: PW }) });
+    const m = (r.headers.get('set-cookie') ?? '').match(/step_up=([^;]+)/);
+    if (r.status !== 200 || !m) throw new Error(`step-up: ${r.status} ${await r.text()}`);
+    return { ...sess, stepUp: m[1] };
+  };
+  const up = { ownerA: await fresh(s.ownerA), admin: await fresh(s.admin) };
+  // ownerA gets an authenticator now (after signing in): A's accounts are ownerA, userNo, userSec, so 1 of 3 have MFA.
+  await prisma.userMfaMethod.create({ data: { userId: ownerA.id, type: 'TOTP', isActive: true, totpSecret: 'fixture-not-a-secret' } });
+  const auditFrom = new Date(Date.now() - 1000);
+  const outbound0 = { webhook: await prisma.securityWebhookDelivery.count(), integration: await prisma.integrationEvent.count() };
+
+  section('Installation health: who may read it');
+  let r = await call('GET', IH, { s: s.admin });
+  const inst = r.data;
+  check(r.status === 200 && inst?.scope?.kind === 'installation' && inst.scope.customer === null && Array.isArray(inst.host?.checks) && inst.checks.length === 13,
+    'a Platform Admin with no customer reads the whole installation: 13 checks and the host details', msg(r));
+  const ib = byCheck(inst);
+  check(ib['keys.rotation_record']?.status === 'unknown' && ib['backup.database']?.status === 'unknown' && ib['keys.session_recording']?.status === 'not_applicable',
+    'unmeasured is unknown (secret change dates, the database backup), inapplicable is not applicable (recording not configured): never merged', J([ib['keys.rotation_record']?.status, ib['backup.database']?.status, ib['keys.session_recording']?.status]));
+  check(ib['config.unsafe_switches']?.status === 'fail' && /NODE_ENV=test/.test(ib['config.unsafe_switches'].observed) && /STALE_SWEEP=off/.test(ib['config.unsafe_switches'].observed),
+    'this test stack\'s NODE_ENV=test and off switches fail the unsafe-switch check, by name', ib['config.unsafe_switches']?.observed);
+  check(ib['keys.encryption_at_rest']?.status === 'pass' && !inst.checks.some((c) => c.observed.includes(env.ENCRYPTION_KEY) || c.observed.includes(env.JWT_SECRET)),
+    'the secrets check passes and no secret value appears anywhere', ib['keys.encryption_at_rest']?.observed);
+  check(['why', 'steps', 'verification', 'rollback', 'recheck', 'observed', 'checkedAt', 'severity'].every((k) => inst.checks.every((c) => typeof c[k] === 'string' && c[k].length > 0)),
+    'every check carries severity, observed state, time, reason, steps, verification, rollback and recheck');
+  check(/not a certification/.test(inst.statement) && inst.limitations.length >= 5 && typeof inst.appVersion === 'string' && inst.schemaVersion === 1, 'the statement, limitations, version and schema version are on it', J([inst.statement, inst.appVersion]));
+  check(!/@test\.invalid/.test(r.text), 'no fixture e-mail address appears unmasked in the installation view', (r.text.match(/[\w.-]+@test\.invalid/) ?? [''])[0]);
+
+  r = await call('GET', `${IH}?customerId=${A.id}`, { s: s.admin });
+  check(r.status === 200 && r.data.scope.kind === 'business' && r.data.scope.customer.id === A.id && r.data.host === null && r.data.checks.length === 6,
+    'a Platform Admin naming customer A reads A: six checks, no host details', msg(r));
+  const adminA = r.data;
+  r = await call('GET', IH, { s: s.ownerA });
+  const viewA = r.data;
+  check(r.status === 200 && viewA.scope.kind === 'business' && viewA.scope.customer.id === A.id && viewA.host === null && viewA.checks.length === 6,
+    'Business Owner A reads A only: no host details, no installation checks', msg(r));
+  const vA = byCheck(viewA);
+  check(vA['identity.mfa_coverage']?.status === 'fail' && /^1 of 3 active accounts/.test(vA['identity.mfa_coverage'].observed),
+    'A\'s MFA coverage counts A\'s three accounts only (1 of 3)', vA['identity.mfa_coverage']?.observed);
+  check(vA['apikeys.hygiene']?.status === 'pass' && /1 active key/.test(vA['apikeys.hygiene'].observed), 'A\'s API keys: its one key, with an expiry', vA['apikeys.hygiene']?.observed);
+  check(vA['access.standing_technician_grants']?.status === 'fail', 'A has standing technician access (grants without an end date)', vA['access.standing_technician_grants']?.observed);
+  check(J(adminA.checks.map((c) => [c.id, c.status])) === J(viewA.checks.map((c) => [c.id, c.status])), 'the Platform Admin\'s view of A and the owner\'s agree');
+  check(!r.text.includes(B.name) && !r.text.includes(ownerB.email) && !r.text.includes(C.name) && !/@test\.invalid/.test(r.text), 'nothing of B or the second tenant, and no unmasked address, in A\'s view');
+  r = await call('GET', IH, { s: s.ownerB });
+  const vB = byCheck(r.data);
+  check(r.status === 200 && r.data.scope.customer.id === B.id && vB['apikeys.hygiene']?.status === 'fail' && /never expire/.test(vB['apikeys.hygiene'].observed) && !r.text.includes(A.name),
+    'Business Owner B reads B only: its never-expiring key fails, nothing of A', msg(r));
+
+  const ALL = [IH, `${IH}/report`, `${IH}/export`];
+  const denied = async (who, sess, business, code) => {
+    const rs = [];
+    for (const p of ALL) rs.push(await call('GET', p, { s: sess, business }));
+    rs.push(await call('POST', `${IH}/exceptions`, { s: sess, business, body: { checkId: 'identity.mfa_coverage', reason: 'x refused', ownerId: ownerA.id, expiresInDays: 5 } }));
+    check(rs.every((x) => x.status === code), `${who}: ${code} on the view, the report, the export and granting`, rs.map(msg).join(' | '));
+  };
+  await denied('a Business User holding security:view', s.userSec, undefined, 403);
+  await denied('a Business User without security:view', s.userNo, undefined, 403);
+  await denied('a technician whose grant carries security:view', s.techOne, A.id, 403);
+  await denied('a technician on a temporary grant carrying security:view and security:configure', t.temp, A.id, 403);
+  await denied('Business Owner B acting in A through a technician grant', s.ownerB, A.id, 403);
+  r = await call('GET', '/security/compliance/devices', { s: t.temp, business: A.id });
+  check(r.status === 200, 'the same temporary grant still reads the device roll-ups (the refusal is installation health\'s own rule)', msg(r));
+  await prisma.technicianAssignment.update({ where: { id: expiring.id }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+  await prisma.technicianAssignment.delete({ where: { id: revoking.id } });
+  const rx = [await call('GET', IH, { s: t.expired, business: A.id }), await call('GET', `${IH}/export`, { s: t.expired, business: A.id }), await call('GET', IH, { s: t.revoked, business: A.id }), await call('GET', `${IH}/report`, { s: t.revoked, business: A.id })];
+  // With no membership and no grant left, the session itself is refused (401, jwt.strategy); either way nothing is read.
+  check(rx.every((x) => x.status === 401 || x.status === 403), 'an expired grant and a revoked one: refused (401 or 403) on the view, the export and the report', rx.map(msg).join(' | '));
+  rx.length = 0;
+  for (const p of ALL) rx.push(await call('GET', p, { bearer: rawA }));
+  rx.push(await call('POST', `${IH}/exceptions`, { bearer: rawA, body: {} }));
+  check(rx.every((x) => x.status === 401 && x.body?.code === 'API_KEY_NOT_ACCEPTED'), 'an API key carrying security:read: 401 API_KEY_NOT_ACCEPTED on every route', rx.map(msg).join(' | '));
+  r = await call('GET', '/pub/v1/security/installation-health', { bearer: rawA });
+  check(r.status === 404, 'the public API has no installation health route', msg(r));
+  rx.length = 0;
+  for (const p of ALL) rx.push(await call('GET', p));
+  check(rx.every((x) => x.status === 401), 'no session: 401 everywhere', rx.map(msg).join(' | '));
+
+  section('Installation health: direct URLs, report downloads and exports carry only what the caller may read');
+  rx.length = 0;
+  for (const p of ALL) for (const c of [B.id, C.id, 'no-such-customer']) rx.push(await call('GET', `${p}?customerId=${c}`, { s: s.ownerA }));
+  check(rx.every((x) => x.status === 404), 'Business Owner A naming B, a customer of the other tenant or an unknown one: 404 on the view, the report and the export', rx.map(msg).join(' | '));
+  r = await call('GET', `${IH}?customerId=x%27--`, { s: s.admin });
+  check(r.status === 400, 'a customer id that is not an id: 400', msg(r));
+  const expA = await call('GET', `${IH}/export`, { s: s.ownerA });
+  const e = expA.body;
+  check(expA.status === 200 && /attachment; filename="rem0te-installation-health-business-\d{4}-\d{2}-\d{2}\.json"/.test(expA.headers.get('content-disposition') ?? '') && expA.headers.get('cache-control') === 'no-store'
+    && e.redacted === true && e.schemaVersion === 1 && e.appVersion && e.generatedAt && e.exportedAt && e.scope.customer.id === A.id && Array.isArray(e.exceptions) && e.limitations.length >= 5 && e.ownerCandidates === undefined,
+    'A\'s JSON export: an attachment, no-store, redacted, with version, scope, exceptions, limitations and timestamps, and no owner list', `${expA.status} ${expA.text.slice(0, 300)}`);
+  check(!expA.text.includes(B.name) && !expA.text.includes(C.name) && !/@test\.invalid/.test(expA.text) && !expA.text.includes(rawA) && !expA.text.includes('rk_') && !expA.text.includes(keyA.id),
+    'A\'s export holds nothing of B or the other tenant, no unmasked address, no key, prefix or key id');
+  const repA = await call('GET', `${IH}/report`, { s: s.ownerA });
+  check(repA.status === 200 && repA.data.purpose === 'report' && repA.data.scope.customer.id === A.id && repA.headers.get('cache-control') === 'no-store' && !repA.text.includes(B.name) && !/@test\.invalid/.test(repA.text),
+    'A\'s printable report data: A only, redacted, not cached', msg(repA));
+  const expI = await call('GET', `${IH}/export`, { s: s.admin });
+  check(expI.status === 200 && expI.body.scope.kind === 'installation' && Array.isArray(expI.body.host?.checks) && !/@test\.invalid/.test(expI.text) && !expI.text.includes(env.ENCRYPTION_KEY),
+    'the Platform Admin\'s installation export carries the host details, masked, and no secret', `${expI.status} ${expI.text.slice(0, 200)}`);
+
+  section('Installation health: exceptions carry a reason, an owner and an expiry, and keep the real status');
+  const G = (sess, body, business) => call('POST', `${IH}/exceptions`, { s: sess, business, body });
+  const okBody = { checkId: 'identity.mfa_coverage', reason: 'Two kiosk accounts sign in on a locked-down network', ownerId: ownerA.id, expiresInDays: 30 };
+  const bad = [
+    ['no expiry', { ...okBody, expiresInDays: undefined }, 400, 'BAD_EXPIRY'],
+    ['an expiry over 365 days', { ...okBody, expiresInDays: 366 }, 400, 'BAD_EXPIRY'],
+    ['a reason of two characters', { ...okBody, reason: 'no' }, 400, 'BAD_REASON'],
+    ['an owner who is a Business User', { ...okBody, ownerId: userSec.id }, 400, 'BAD_OWNER'],
+    ['an owner of another business', { ...okBody, ownerId: ownerB.id }, 400, 'BAD_OWNER'],
+    ['the privileged-MFA check (never excepted)', { ...okBody, checkId: 'identity.privileged_mfa' }, 403, 'NOT_EXCEPTABLE'],
+    ['an installation-only check at a business', { ...okBody, checkId: 'backup.database' }, 403, 'NOT_EXCEPTABLE'],
+    ['a passing check', { ...okBody, checkId: 'apikeys.hygiene' }, 403, 'NOT_EXCEPTABLE'],
+  ];
+  for (const [what, b, code, err] of bad) { r = await G(s.ownerA, b); check(r.status === code && r.body?.code === err, `refused: ${what} (${code} ${err})`, msg(r)); }
+  r = await G(s.ownerA, okBody);
+  check(r.status === 403 && r.body?.code === 'STEP_UP_REQUIRED' && !(await prisma.installationHealthException.count({ where: { customerId: A.id } })),
+    'with confirmation set to ask, granting without a fresh confirmation is refused (STEP_UP_REQUIRED) and writes nothing', msg(r));
+  r = await G(up.ownerA, okBody);
+  const exA = r.data?.id;
+  check(r.status === 201 || r.status === 200, 'Business Owner A excepts A\'s MFA coverage for 30 days, naming themselves the owner', msg(r));
+  r = await G(up.ownerA, okBody);
+  check(r.status === 409 && r.body?.code === 'EXCEPTION_EXISTS', 'a second open one on the same check: 409', msg(r));
+  r = await call('GET', IH, { s: s.ownerA });
+  let c = byCheck(r.data)['identity.mfa_coverage'];
+  check(c?.status === 'fail' && c.exception?.id === exA && /IH|SC/.test(c.exception.owner) && /\*\*\*/.test(c.exception.owner) && r.data.summary.excepted === 1 && r.data.summary.fail === viewA.summary.fail - 1 && r.data.summary.pass === viewA.summary.pass,
+    'the check stays Fail with the exception beside it (owner named, address masked); counted as excepted, never as pass', J([c, r.data.summary]));
+  r = await call('GET', IH, { s: s.ownerB });
+  check(!byCheck(r.data)['identity.mfa_coverage']?.exception && !r.data.exceptions.some((x) => x.id === exA), 'B sees nothing of A\'s exception');
+  r = await call('POST', `${IH}/exceptions/${exA}/revoke`, { s: s.ownerB });
+  check(r.status === 404, 'Business Owner B ending A\'s exception: 404', msg(r));
+  r = await call('POST', `${IH}/exceptions/${exA}/revoke`, { s: t.temp, business: A.id });
+  check(r.status === 403, 'a technician with security:configure ending it: 403', msg(r));
+  r = await call('POST', `${IH}/exceptions/${exA}/revoke`, { s: s.userSec });
+  check(r.status === 403, 'a Business User ending it: 403', msg(r));
+  r = await G(s.admin, { checkId: 'backup.database', reason: 'Nightly pg_dump to the NAS, restore tested 2026-12-01', ownerId: ownerA.id, expiresInDays: 90 });
+  check(r.status === 400 && r.body?.code === 'BAD_OWNER', 'an installation exception owned by a Business Owner: 400 BAD_OWNER', msg(r));
+  r = await G(up.admin, { checkId: 'backup.database', reason: 'Nightly pg_dump to the NAS, restore tested 2026-12-01', ownerId: admin.id, expiresInDays: 90 });
+  const exI = r.data?.id;
+  check(r.status === 201 || r.status === 200, 'a Platform Admin excepts the unknown database backup for the installation, owning it', msg(r));
+  r = await G(s.admin, { checkId: 'config.unsafe_switches', reason: 'test stack', ownerId: admin.id, expiresInDays: 1 });
+  check(r.status === 403 && r.body?.code === 'NOT_EXCEPTABLE', 'the unsafe-switch check is never excepted, even by a Platform Admin', msg(r));
+  r = await call('GET', IH, { s: s.admin });
+  c = byCheck(r.data)['backup.database'];
+  check(c?.status === 'unknown' && c.exception?.id === exI, 'the excepted backup check stays Unknown, with its exception', J(c));
+  r = await call('GET', IH, { s: s.ownerA });
+  check(!r.data.exceptions.some((x) => x.id === exI), 'Business Owner A does not see the installation\'s exception');
+  r = await call('POST', `${IH}/exceptions/${exI}/revoke`, { s: s.ownerA });
+  check(r.status === 404, 'and ending it is a 404 for them', msg(r));
+  // An expired exception on B, written as it would be 31 days on: ended on the next read, audited, and the check is plain Fail again.
+  const old = await prisma.installationHealthException.create({ data: { id: randomBytes(16).toString('hex'), customerId: B.id, checkId: 'apikeys.hygiene', reason: 'fixture, expired', ownerId: ownerB.id, createdById: ownerB.id, createdAt: new Date(Date.now() - 31 * DAY), expiresAt: new Date(Date.now() - DAY) } });
+  r = await call('GET', IH, { s: s.ownerB });
+  const ended = await prisma.installationHealthException.findUnique({ where: { id: old.id } });
+  check(byCheck(r.data)['apikeys.hygiene']?.status === 'fail' && !byCheck(r.data)['apikeys.hygiene'].exception && ended?.endCause === 'expired' && ended.endedAt,
+    'an exception past its expiry is ended (expired) on the next read, and the check reads Fail again', J([ended, byCheck(r.data)['apikeys.hygiene']]));
+  let threw = '';
+  try { await prisma.installationHealthException.update({ where: { id: exA }, data: { reason: 'quietly changed' } }); } catch (x) { threw = String(x.message); }
+  check(/never edited/.test(threw), 'the database refuses an edit to an exception (0380 trigger)', threw.slice(0, 200));
+  threw = '';
+  try { await prisma.installationHealthException.create({ data: { id: randomBytes(16).toString('hex'), customerId: A.id, checkId: 'keys.rotation_record', reason: 'x by sql', ownerId: ownerA.id, createdById: ownerA.id, expiresAt: new Date(Date.now() + DAY) } }); } catch (x) { threw = String(x.message); }
+  check(/scope_check/.test(threw), 'the database refuses an installation-only check on a business (0380 CHECK)', threw.slice(0, 200));
+  threw = '';
+  try { await prisma.installationHealthException.create({ data: { id: randomBytes(16).toString('hex'), customerId: B.id, checkId: 'identity.mfa_coverage', reason: 'x by sql', ownerId: ownerB.id, createdById: ownerB.id, expiresAt: new Date(Date.now() + 400 * DAY) } }); } catch (x) { threw = String(x.message); }
+  check(/expiry_check/.test(threw), 'and an expiry past 365 days (0380 CHECK)', threw.slice(0, 200));
+  r = await call('POST', `${IH}/exceptions/${exA}/revoke`, { s: s.ownerA });
+  check(r.status === 200, 'Business Owner A ends their exception early', msg(r));
+  r = await call('POST', `${IH}/exceptions/${exA}/revoke`, { s: s.ownerA });
+  check(r.status === 409, 'ending it again: 409', msg(r));
+  r = await call('GET', IH, { s: s.ownerA });
+  const h = r.data.exceptions.find((x) => x.id === exA);
+  check(h?.endCause === 'revoked' && h.endedAt && h.reason === okBody.reason && !byCheck(r.data)['identity.mfa_coverage'].exception, 'it stays in the history as revoked, and the check has no exception', J(h));
+
+  section('Installation health: the cache keeps the scope it was authorized for');
+  r = await call('GET', `${IH}?refresh=1`, { s: s.ownerA });
+  check(/^1 of 3/.test(byCheck(r.data)['identity.mfa_coverage'].observed) && !r.data.ownerCandidates.some((o) => o.id === admin.id), 'a fresh reading of A (1 of 3); its owner list names A\'s owners and no Platform Admin', J(r.data.ownerCandidates));
+  await prisma.userMfaMethod.create({ data: { userId: userSec.id, type: 'TOTP', isActive: true, totpSecret: 'fixture-not-a-secret' } });
+  r = await call('GET', IH, { s: s.ownerA });
+  check(/^1 of 3/.test(byCheck(r.data)['identity.mfa_coverage'].observed), 'within 60 seconds A\'s reading is the cached one (1 of 3)', byCheck(r.data)['identity.mfa_coverage'].observed);
+  r = await call('GET', `${IH}?refresh=1`, { s: s.ownerA });
+  check(/^2 of 3/.test(byCheck(r.data)['identity.mfa_coverage'].observed), 'Recheck (refresh=1) reads again (2 of 3)', byCheck(r.data)['identity.mfa_coverage'].observed);
+  r = await call('GET', IH, { s: s.ownerB });
+  check(/^0 of 1/.test(byCheck(r.data)['identity.mfa_coverage'].observed) && !r.text.includes(A.name), 'B\'s reading is B\'s own, with A\'s cached beside it (0 of 1)', byCheck(r.data)['identity.mfa_coverage'].observed);
+  r = await call('GET', IH, { s: s.admin });
+  check(!byCheck(r.data)['identity.mfa_coverage'].observed.startsWith('2 of 3') && r.data.scope.kind === 'installation', 'the installation reading is its own key, not A\'s', byCheck(r.data)['identity.mfa_coverage'].observed);
+  r = await call('GET', IH, { s: s.userSec });
+  check(r.status === 403, 'a warm cache for A changes nothing for a Business User of A: still 403', msg(r));
+
+  section('Installation health: audited, and never transmitted');
+  const rows = await prisma.activityLog.findMany({ where: { createdAt: { gte: auditFrom }, action: { in: ['INSTALLATION_HEALTH_VIEWED', 'INSTALLATION_HEALTH_EXCEPTION_GRANTED', 'INSTALLATION_HEALTH_EXCEPTION_ENDED', 'REPORT_EXPORTED'] } }, orderBy: { createdAt: 'asc' } });
+  const of = (a, who) => rows.filter((x) => x.action === a && (!who || x.actorId === who));
+  check(of('INSTALLATION_HEALTH_VIEWED', ownerA.id).length >= 5 && of('INSTALLATION_HEALTH_VIEWED', ownerA.id).every((x) => x.customerId === A.id) && of('INSTALLATION_HEALTH_VIEWED', admin.id).some((x) => x.customerId === null && x.metadata?.host === true),
+    'every view is audited with its scope (the owner\'s under A, the installation\'s with host details)', J(of('INSTALLATION_HEALTH_VIEWED').map((x) => [x.actorId === admin.id, x.customerId, x.metadata])));
+  const isHealthExport = (x) => x.action === 'REPORT_EXPORTED' && x.resourceId?.startsWith('installation-health');
+  const isHealthAudit = (x) => x.action.startsWith('INSTALLATION_HEALTH_') || isHealthExport(x);
+  check(isHealthAudit({ action: 'INSTALLATION_HEALTH_VIEWED' })
+    && isHealthAudit({ action: 'REPORT_EXPORTED', resourceId: 'installation-health-report' })
+    && !isHealthAudit({ action: 'OTHER_REPORT_EXPORTED', resourceId: 'installation-health' })
+    && !isHealthAudit({ action: 'REPORT_EXPORTED', resourceId: 'other' }),
+    'health audit matching excludes unrelated actions and reports');
+  const ex = rows.filter(isHealthExport);
+  check(ex.some((x) => x.resourceId === 'installation-health' && x.actorId === ownerA.id && x.customerId === A.id) && ex.some((x) => x.resourceId === 'installation-health-report' && x.actorId === ownerA.id) && ex.some((x) => x.resourceId === 'installation-health' && x.actorId === admin.id && x.customerId === null),
+    'each export and report download is audited as REPORT_EXPORTED with its scope', J(ex.map((x) => [x.resourceId, x.customerId])));
+  const metas = J(ex.map((x) => x.metadata));
+  check(!metas.includes(A.name) && !/@/.test(metas) && ex.every((x) => J(Object.keys(x.metadata ?? {}).sort()) === J(['exceptions', 'format', 'hostRows', 'report', 'rows', 'scope'])),
+    'the export audit meta is the scope and counts only', metas.slice(0, 300));
+  const refusedActors = [userSec.id, userNo.id, techOne.id, techTemp.id, techExpired.id, techRevoked.id];
+  check(!rows.some((x) => refusedActors.includes(x.actorId) && isHealthAudit(x)),
+    'a refused read or export writes no audit row');
+  check(of('INSTALLATION_HEALTH_EXCEPTION_GRANTED').length === 2 && of('INSTALLATION_HEALTH_EXCEPTION_ENDED').length === 2
+    && of('INSTALLATION_HEALTH_EXCEPTION_ENDED').some((x) => x.metadata?.cause === 'expired') && of('INSTALLATION_HEALTH_EXCEPTION_ENDED').some((x) => x.metadata?.cause === 'revoked'),
+    'two grants, one revoked and one expired ending, each audited', J(rows.filter((x) => /EXCEPTION/.test(x.action)).map((x) => [x.action, x.metadata])));
+  const outbound1 = { webhook: await prisma.securityWebhookDelivery.count(), integration: await prisma.integrationEvent.count() };
+  check(J(outbound0) === J(outbound1), 'no security webhook delivery and no integration event was queued by any of it (nothing is transmitted)', J([outbound0, outbound1]));
+  void siteN;
 }
 
 async function cleanup() {
@@ -457,6 +711,8 @@ async function cleanup() {
     await prisma.securityFindingEvent.deleteMany({ where: { endpointId: { in: ids } } });
     await prisma.computerAccess.deleteMany({ where: { endpointId: { in: ids } } });
     await prisma.endpoint.deleteMany({ where: { id: { in: ids } } });
+    await prisma.installationHealthException.deleteMany({ where: { OR: [{ customerId: { in: created.businesses } }, { createdById: { in: created.users } }] } });
+    if (created.apiKeys?.length) await prisma.apiKey.deleteMany({ where: { id: { in: created.apiKeys } } });
     await prisma.technicianAssignment.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.site.deleteMany({ where: { id: { in: created.sites } } });
     await prisma.membership.deleteMany({ where: { customerId: { in: created.businesses } } });

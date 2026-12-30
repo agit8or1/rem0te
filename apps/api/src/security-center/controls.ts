@@ -481,9 +481,53 @@ export interface DeviceControlReport {
     appLocker: { read: boolean; collections: { type: string; state: AppLockerState; rules: number | null }[]; error: string | null };
     appIdService: { read: boolean; running: boolean | null; status: string | null; startType: string | null; error: string | null };
     codeIntegrity: { read: boolean; kernel: CiState; usermode: CiState; error: string | null };
+    /** 0.321 (sec.device-control-citool): App Control policies as CiTool lists them; null from an agent before 0.321. */
+    policies: CiPolicies | null;
   };
   /** 0.313 (sec.device-control-sources): the sources 0.243 did not read; null from an agent before 0.313. */
   sources: null | DcSources;
+}
+
+/**
+ * 0.321 (sec.device-control-citool, §86): one App Control policy as CiTool
+ * lists it. `active` is CiTool's IsEnforced (in effect now, in either mode);
+ * `mode` is audit or enforced from its options, unknown when they were not
+ * given; `userMode` is whether its options turn on user-mode code integrity.
+ */
+export interface CiPolicyView { id: string; base: boolean | null; signed: boolean | null; system: boolean | null; active: boolean | null; mode: 'audit' | 'enforced' | 'unknown'; userMode: boolean | null }
+export interface CiPolicies { read: boolean; total: number; policies: CiPolicyView[]; error: string | null }
+
+function ciPolicies(v: unknown): CiPolicies | null {
+  const x = obj(v);
+  if (x.reported !== true) return null;
+  const read = x.read === true;
+  const b = (y: unknown) => (typeof y === 'boolean' ? y : null);
+  const policies = read && Array.isArray(x.policies) ? x.policies.map(obj).filter((p) => typeof p.id === 'string').map((p) => ({
+    id: p.id as string, base: b(p.base), signed: b(p.signed), system: b(p.system), active: b(p.enforced),
+    mode: p.audit === true ? 'audit' as const : p.audit === false ? 'enforced' as const : 'unknown' as const, userMode: b(p.umci),
+  })) : [];
+  return { read, total: read && typeof x.total === 'number' ? x.total : policies.length, policies, error: typeof x.error === 'string' ? x.error : null };
+}
+
+/** The policies in effect that are not Windows' own, counted for a judge's words and basis. */
+export function ciSummary(cp: CiPolicies | null) {
+  if (!cp) return { state: 'not_reported' as const };
+  if (!cp.read) return { state: 'unread' as const, error: cp.error };
+  const act = cp.policies.filter((p) => p.active === true && p.system !== true);
+  return {
+    state: 'read' as const, listed: cp.total, inEffect: act.length,
+    enforced: act.filter((p) => p.mode === 'enforced').length, audit: act.filter((p) => p.mode === 'audit').length, unknownMode: act.filter((p) => p.mode === 'unknown').length,
+    userModeEnforced: act.filter((p) => p.mode === 'enforced' && p.userMode === true).length,
+    signed: act.filter((p) => p.signed === true).length, supplemental: act.filter((p) => p.base === false).length,
+  };
+}
+
+function ciWordsOf(s: ReturnType<typeof ciSummary>): string {
+  if (s.state === 'not_reported') return '';
+  if (s.state === 'unread') return ` CiTool's policy list could not be read${s.error ? ` (${s.error})` : ''}.`;
+  if (!s.inEffect) return ' CiTool lists no App Control policy in effect besides Windows\' own.';
+  const parts = [`${s.enforced} enforced`, `${s.audit} in audit mode`, s.unknownMode ? `${s.unknownMode} of unknown mode` : null, `${s.signed} signed`, `${s.supplemental} supplemental`].filter(Boolean);
+  return ` CiTool lists ${s.inEffect} App Control ${s.inEffect === 1 ? 'policy' : 'policies'} in effect besides Windows' own (${parts.join(', ')}).`;
 }
 
 /** A Custom Classes list: its state and the class GUIDs it names. */
@@ -548,6 +592,8 @@ export function deviceControlReport(result: unknown): DeviceControlReport {
       },
       appIdService: { read: svcRead, running: svcRead ? svc.status === 'Running' : null, status: svcRead ? s(svc.status) : null, startType: svcRead ? s(svc.startType) : null, error: s(svc.error) },
       codeIntegrity: { read: ciRead, kernel: ciRead ? ciState(ci.kernel) : 'unknown', usermode: ciRead ? ciState(ci.usermode) : 'unknown', error: s(ci.error) },
+      // 0.321 (sec.device-control-citool): from the baseline's own appControlPolicies, beside deviceControl.
+      policies: reported ? ciPolicies(obj(result).appControlPolicies) : null,
     },
     sources: reported ? dcSources(dc.sources) : null,
   };
@@ -602,22 +648,33 @@ function appControlJudge(result: unknown): Judgement {
   const enforcedCols = al.collections.filter((c) => c.state === 'enforced').map((c) => c.type);
   const auditCols = al.collections.filter((c) => c.state === 'audit').map((c) => c.type);
   const unknownCols = al.collections.filter((c) => c.state === 'unknown').map((c) => c.type);
-  const basis = { appLockerRead: al.read, enforced: enforcedCols, audit: auditCols, unknownModes: unknownCols, appIdRunning: svc.running, usermode: ci.usermode };
+  // 0.321 (sec.device-control-citool, §86): CiTool's policy list, when the agent read it, in the words and the basis.
+  const cs = ciSummary(r.applicationControl.policies);
+  const cw = ciWordsOf(cs);
+  const basis = { appLockerRead: al.read, enforced: enforcedCols, audit: auditCols, unknownModes: unknownCols, appIdRunning: svc.running, usermode: ci.usermode, ...(cs.state === 'not_reported' ? {} : { appControlPolicies: cs }) };
   const alEnforced = enforcedCols.length > 0 && svc.running === true;
-  if (alEnforced) return judged('pass', `AppLocker enforces ${enforcedCols.join(', ')} rules, and the Application Identity service is running.`, basis);
-  if (ci.usermode === 'enforced') return judged('pass', 'App Control for Business (WDAC) enforces user-mode code integrity.', basis);
+  if (alEnforced) return judged('pass', `AppLocker enforces ${enforcedCols.join(', ')} rules, and the Application Identity service is running.${cw}`, basis);
+  if (ci.usermode === 'enforced') return judged('pass', `App Control for Business (WDAC) enforces user-mode code integrity.${cw}`, basis);
+  // Win32_DeviceGuard's state unread, but CiTool lists a policy in effect, enforced and covering user mode: that is the same fact, read another way.
+  if (ci.usermode === 'unknown' && cs.state === 'read' && cs.userModeEnforced > 0) {
+    return judged('pass', `CiTool lists ${cs.userModeEnforced === 1 ? 'an App Control policy' : `${cs.userModeEnforced} App Control policies`} in effect, enforced and covering user mode (Win32_DeviceGuard's own state could not be read).${cw}`, basis);
+  }
   // AppLocker is decided only when its policy was read, every mode is known, and (when a collection is enforced) the service was read.
   const alDecided = al.read && unknownCols.length === 0 && (enforcedCols.length === 0 || svc.read);
   if (!alDecided || ci.usermode === 'unknown') {
     const why = [!al.read ? `AppLocker's policy could not be read${al.error ? ` (${al.error})` : ''}` : unknownCols.length ? `the mode of AppLocker's ${unknownCols.join(', ')} rules could not be read` : null,
       enforcedCols.length && !svc.read ? 'the Application Identity service could not be read' : null,
       ci.usermode === 'unknown' ? `App Control's user-mode enforcement could not be read${ci.error ? ` (${ci.error})` : ''}` : null].filter(Boolean);
-    return judged('unknown', `No enforced application control was read, and ${why.join('; ')}.`, basis);
+    return judged('unknown', `No enforced application control was read, and ${why.join('; ')}.${cw}`, basis);
   }
   const alWords = enforcedCols.length ? `AppLocker enforces ${enforcedCols.join(', ')} rules but the Application Identity service is not running (${svc.status ?? 'state unknown'}), so it blocks nothing`
     : auditCols.length ? `AppLocker only audits (${auditCols.join(', ')})` : 'AppLocker has no rule collection enforced';
   const ciWords = ci.usermode === 'audit' ? 'App Control user-mode code integrity is in audit mode' : 'App Control user-mode code integrity is off';
-  return judged('fail', `No application control policy is enforced: ${alWords}; ${ciWords}.`, basis);
+  // The two reads disagree (a policy deployed but waiting for a restart, say): not decided either way.
+  if (cs.state === 'read' && cs.userModeEnforced > 0) {
+    return judged('unknown', `Win32_DeviceGuard says ${ciWords.replace(/^App Control /, 'App Control\'s ')}, but CiTool lists a policy in effect, enforced and covering user mode, so whether App Control enforces is not known (a policy may be waiting for a restart). ${alWords.replace(/^./, (ch) => ch.toUpperCase())}.${cw}`, basis);
+  }
+  return judged('fail', `No application control policy is enforced: ${alWords}; ${ciWords}.${cw}`, basis);
 }
 
 // ── Removable storage, as a policy chooses it (0.267, sec.removable-storage, §270) ──

@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.317.8",
+  "version": "0.321.3",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 766,
+    "items": 781,
     "development": 88,
     "testing": 46,
     "readiness": 6
   },
-  "futureItems": 87,
-  "grades": 787,
+  "futureItems": 92,
+  "grades": 802,
   "levels": {
     "implementation": {
-      "complete": 673,
+      "complete": 684,
       "substantial": 24,
       "partial": 10,
       "early": 2,
-      "not_started": 78
+      "not_started": 82
     },
     "testing": {
       "validated": 67,
-      "automated": 612,
-      "none": 108
+      "automated": 623,
+      "none": 112
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 720
+      "none": 735
     }
   },
   "platforms": [
@@ -79,15 +79,15 @@ export const DEV_STATUS = {
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 25,
-      "development": 83,
-      "testing": 46,
-      "readiness": 9
+      "items": 26,
+      "development": 87,
+      "testing": 48,
+      "readiness": 8
     },
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 134,
+      "items": 133,
       "development": 81,
       "testing": 41,
       "readiness": 1
@@ -111,9 +111,9 @@ export const DEV_STATUS = {
     {
       "id": "security",
       "title": "Security",
-      "items": 240,
-      "development": 89,
-      "testing": 46,
+      "items": 252,
+      "development": 87,
+      "testing": 45,
       "readiness": 5
     },
     {
@@ -143,9 +143,9 @@ export const DEV_STATUS = {
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 65,
+      "items": 68,
       "development": 86,
-      "testing": 40,
+      "testing": 39,
       "readiness": 1
     }
   ]

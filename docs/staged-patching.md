@@ -672,10 +672,10 @@ Company-wide patch policy → Each device's Patch policy**):
 | **Exclude** | No automatic patching. The sweep leaves the device out at once, before any revision drops it. *Install updates* on its Patches tab still works |
 | **Use policy X** | An assignable policy of the same customer |
 
-Precedence is the device's own setting first, then the customer's company-wide policy. Device groups are not a
-scope for patch policies. Group membership (§46) is computed on every read, and a signed policy names a fixed list,
-so a group-scoped policy would be one more source of revisions without saving a step. Use an assignable policy and
-set its devices.
+Precedence is the device's own setting first, then (from 0.304.1) a policy for one of its device groups, then a tag,
+then its site, then the customer's company-wide policy. A group, tag or site policy copies its target's current members
+into each revision, so the signed policy still names a fixed list; a member change is a new revision for approval.
+See [Patch policies by group, tag or site](group-policies.md#patch-policies-by-group-tag-or-site).
 
 Changing the setting needs **Edit devices** on that device and a fresh sign-in (`patching.override`; an everyday
 change under *Confirm it is you*). The write is conditional on the value read and audited as
@@ -1374,8 +1374,8 @@ computer is its install plan's manifest.
   Servicing stack updates and permanent packages cannot be removed by anyone; a KB with more than one installed
   package is refused.
 - Rings are chosen by hand for a deployment and for a hand-made policy. A company-wide or assignable policy (0.50)
-  builds them in enrolment order. There is no grouping by model, site or role, and device groups are not a policy
-  scope.
+  builds them in enrolment order. Rings are not grouped by model, site or role (a group, tag or site chooses which
+  devices a policy covers from 0.304.1, not its rings).
 - A company-wide policy's settings are fixed for its life (see above). It names at most 101 devices.
 - A change of a device's Patch policy reaches the signed policy only by revision, so it can take the debounce plus
   up to an hour (more if a deployment is running, and until two approvals in signed mode). Exclude takes effect at once.

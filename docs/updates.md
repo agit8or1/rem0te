@@ -158,6 +158,10 @@ this host has no VM runtime (roadmap `ops.upgrade-vm-from-0103`).
 `node scripts/release-evidence.mjs <version|commit>` writes a deterministic
 bundle to `release-evidence/<version>/` (gitignored). See
 [releases.md](releases.md#release-evidence).
+From 0.320, given `--repo` and `--root-sha256`, it also writes
+`signed-targets.sha256` for the verified signed targets, so a download can be
+checked with `sha256sum -c --ignore-missing`. Every distributed format and how
+to verify it: [release-verification.md](https://github.com/agit8or1/rem0te/blob/main/docs/release-verification.md).
 
 ---
 

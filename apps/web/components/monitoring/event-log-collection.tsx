@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { useConfirm } from '@/components/providers/confirm-provider';
 import { refusalMessage } from '@/components/endpoints/list/api';
 import { formatDate } from '@/lib/utils';
+import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
 import { BATCH_KB, COLLECT_LEVELS, EVENT_LOGS, bytesText, type CollectionState } from '@/lib/event-log-search';
 
 /**
@@ -25,6 +26,8 @@ const selectClass = 'flex h-10 w-full rounded-md border border-input bg-backgrou
 export function EventLogCollection({ customerId }: { customerId: string }) {
   const qc = useQueryClient();
   const confirmAsk = useConfirm();
+  // 0.321 (§338): saving may ask the person to confirm it is them (monitoring.eventcollect).
+  const ask = useAsks('monitoring.eventcollect');
   const key = ['event-logs', 'collection', customerId];
   const q = useQuery({
     queryKey: key,
@@ -121,7 +124,7 @@ export function EventLogCollection({ customerId }: { customerId: string }) {
               </select>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" size="sm" className="h-9" disabled={save.isPending || !form.logs.length || !form.levels.length} data-testid="elc-save">Save collection policy</Button>
+              <Button type="submit" size="sm" className="h-9" disabled={save.isPending || !form.logs.length || !form.levels.length} data-testid="elc-save">{`Save collection policy${reauthSuffix(ask)}`}</Button>
               {(!form.logs.length || !form.levels.length) && <span className="text-xs text-muted-foreground">Pick at least one log and one level.</span>}
             </div>
           </form>

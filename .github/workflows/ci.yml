@@ -93,6 +93,18 @@ jobs:
           node scripts/check-conflict-markers.mjs --self-test
           node scripts/check-conflict-markers.mjs
 
+      # Security transparency (0.318, §329): security/trust-v1.json is valid
+      # (types, enums, dates, repository, immutable evidence, never verified
+      # without evidence) and is exactly what the reviewed inputs give, with
+      # docs/outbound-connections.md and docs/security-evidence.md; every
+      # external host in shipped code is in security/outbound-inventory.json.
+      # Offline: nothing is fetched, and no run result is overlaid here.
+      - name: Trust contract and outbound inventory
+        run: |
+          node scripts/unit-trust.mjs
+          node scripts/gen-trust.mjs --check
+          node scripts/check-outbound.mjs
+
       # Competitive readiness (0.238, §234): the matrix, readiness, tracker,
       # evidence, limitations and ClientSt0r documents are generated from
       # docs/competitive/*.json and docs/roadmap.json; a hand edit, or data
@@ -511,6 +523,10 @@ jobs:
       # block run against stub Get-WinEvent and Invoke-RestMethod.
       - name: Event log collection tests
         run: node apps/api/scripts/unit-event-log-collection.mjs
+      # 0.321 (§337): the same Security log redaction on the event monitor and
+      # the Event logs tab's fetch, on the server and (under pwsh) the device.
+      - name: Event log redaction on the monitor and fetch paths
+        run: node apps/api/scripts/unit-event-log-redaction-paths.mjs
       - name: Event log pacing, public API limits and fleet reference lookups
         run: node --test apps/api/scripts/unit-e2e-reference.mjs
       # 0.275 (§278–§280): Proxmox VE. The portal's safety rules and evacuation
@@ -919,6 +935,11 @@ jobs:
       # the agent's Get-Rem0tePalDeviceControl against stubs in four worlds.
       - name: Security device-control tests
         run: node apps/api/scripts/unit-security-device-control.mjs
+      # 0.321 (§86, sec.device-control-citool): CiTool's App Control policy list:
+      # the palette guard, the sanitiser, the judge, and (under pwsh) the agent's
+      # function against a stand-in CiTool, including the 15-second stop.
+      - name: App Control policies from CiTool
+        run: node apps/api/scripts/unit-app-control-policies.mjs
 
       # 0.254 (sec.edr-integrations, §256): third-party antivirus through
       # Windows Security Center. productState decoding (unofficial) against
@@ -1005,6 +1026,8 @@ jobs:
       # the trend's gaps, the module's purity and the query parsing.
       - name: Security roll-up tests
         run: node apps/api/scripts/unit-security-rollups.mjs
+      - name: Installation health unit tests (0.319, §331)
+        run: node apps/api/scripts/unit-installation-health.mjs
 
       # Security score weights, the KEV factor and reader-gated health
       # (0.141, §133): the closed weights list and its refusals, the defaults

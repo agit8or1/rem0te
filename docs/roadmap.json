@@ -953,11 +953,29 @@
       "area": "monitoring",
       "title": "Event logs: redact Security log text on the event-monitor and fetch paths too",
       "docs": "docs/event-log-search.md",
-      "release": "0.316.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.321.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building mon.event-log-collection (0.316, §327): the event monitor's samples (MonitorEventFingerprint, monitor alerts) and the Event logs tab's fetched pages (EVENT_LOG_QUERY) keep Security log text as the device sent it, only clamped; only collected events are redacted (event-log-collection/redact.ts, on the device and the server). Redacting there too changes what a technician sees on the device's tab and in alerts, so it needs the owner's decision."
+      "note": "Found building mon.event-log-collection (0.316, §327): the event monitor's samples (MonitorEventFingerprint, monitor alerts) and the Event logs tab's fetched pages (EVENT_LOG_QUERY) keep Security log text as the device sent it, only clamped; only collected events are redacted (event-log-collection/redact.ts, on the device and the server). Redacting there too changes what a technician sees on the device's tab and in alerts, so it needs the owner's decision. Built in 0.321.0 at the owner's decision of 2026-12-29 (§337): the heartbeat defines Protect-Rem0teEventText (EVENT_REDACT_FUNCTION, the collection block's own text of redact.ts's table) before the Event logs tab's fetch and the event monitor, which call it on Security log text before their 2,000- and 300-character clamps; the server redacts again from its own facts: sanitizeEventLogPage by the command's validated logName, sanitizeReport by the keys ingestReport's own rules put on the Security log. Technicians now see redacted Security text in monitor samples, alerts and fetched pages (docs/event-log-search.md, inventory.md, monitoring.md). Rows stored before 0.321 are not rewritten. unit-event-log-redaction-paths.mjs (CI, 24 checks; under pwsh the fetch and the monitor block against a stub Get-WinEvent, byte for byte against redactSecurityEvent) and e2e-event-log-collection.mjs (run-e2e.sh: an older device's unredacted Security page and monitor report stored redacted, System not). Simulated only; readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-event-log-redaction-paths.mjs",
+        "apps/api/scripts/e2e-event-log-collection.mjs"
+      ]
+    },
+    {
+      "id": "mon.event-collection-step-up",
+      "area": "monitoring",
+      "title": "Event log collection: changing a customer's policy asks for a fresh confirmation",
+      "docs": "docs/event-log-search.md",
+      "release": "0.321.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-event-log-collection.mjs"
+      ],
+      "note": "Built in 0.321.0 at the owner's decision of 2026-12-29 (§338): changing a customer's event-collection policy requires a fresh sign-in, like other monitoring-scope changes. New confirm catalog key monitoring.eventcollect (Monitoring & notifications, off by default like every monitoring key under the owner's 0.64 rule); PUT /event-logs/collection declares @StepUp and setPolicy calls assertFresh after scope and the configuration reach, before the transaction; GET never asks. §62's per-file key list gains event-collection.service.ts (disclosed). The console's Save button says (re-authenticate) when it asks. e2e-event-log-collection.mjs (run-e2e.sh, every key set to ask): refused STEP_UP_REQUIRED naming the key with nothing written, the read not asked, allowed after a password step-up. Simulated only; readiness none."
     },
     {
       "id": "mon.updates",
@@ -6558,7 +6576,7 @@
       "testing": "automated",
       "readiness": "none",
       "release": "0.187",
-      "note": "Built in 0.187 (\u00a7177): scripts/sbom.mjs writes CycloneDX 1.5 of the pnpm importers' production closure (API, web) and the Go agent's compiled modules for Windows, offline, reusing 0.163's generator; release-assets.yml generates it at the tag on a published release, attests build provenance and the SBOM, and attaches the SBOM and SHA256SUMS. Ran here: 421 components (API 243, web 186, agent 15). unit-security-scans.mjs (CI) checks the closure against the real lockfile (no dev-only tools). No release has run the workflow, so readiness none.",
+      "note": "Built in 0.187 (\u00a7177): scripts/sbom.mjs writes CycloneDX 1.5 of the pnpm importers' production closure (API, web) and the Go agent's compiled modules for Windows, offline, reusing 0.163's generator; release-assets.yml generates it at the tag on a published release, attests build provenance and the SBOM, and attaches the SBOM and SHA256SUMS. Ran here: 421 components (API 243, web 186, agent 15). unit-security-scans.mjs (CI) checks the closure against the real lockfile (no dev-only tools). No release has run the workflow, so readiness none. 0.320 (rel.release-assets-evidence): the one real run (v0.191.2, 2026-12-11) attached the SBOM and both attestations (verified with gh attestation verify on 2026-12-29) but failed before SHA256SUMS (gh outside the checkout had no repository); fixed in 0.320 with GH_REPO, not yet run on a release.",
       "tests": [
         "scripts/unit-security-scans.mjs"
       ]
@@ -9934,10 +9952,15 @@
       "area": "security",
       "title": "Device control: read CiTool's App Control policy list",
       "docs": "docs/security-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building sec.device-control-sources (0.313): CiTool's list of App Control policies (base or supplemental, signed, audit or enforced) is still not read. The guarded read-only palette runs no tool but w32tm and dsregcmd (§86), so reading it is a palette change that needs the owner's decision. Until then App Control is judged from Win32_DeviceGuard's code integrity states only."
+      "note": "Found building sec.device-control-sources (0.313): CiTool's list of App Control policies (base or supplemental, signed, audit or enforced) is still not read. The guarded read-only palette runs no tool but w32tm and dsregcmd (§86), so reading it is a palette change that needs the owner's decision. Until then App Control is judged from Win32_DeviceGuard's code integrity states only. Built in 0.321.0 at the owner's decision of 2026-12-29 (§86's pinned list and paragraph changed in the same commit, disclosed): security_baseline's own palette function Get-Rem0tePalCiPolicies runs System32's CiTool.exe with the one fixed argument line -lp -json, the palette's one process not started by the call operator ([Diagnostics.Process]::Start of a ProcessStartInfo on fixed lines, PALETTE_CITOOL_LINES), stopped after 15 seconds, output over 256 KB not parsed, at most 64 policies; per policy only id, base policy id, signed, system, on disk, in effect (IsEnforced), authorized, audit mode and UMCI from its options leave the device (sanitizeCiPolicies decides base/supplemental from the ids). Device control's report lists the policies in effect besides Windows' own (the Security tab's card); application control (win.app_control.enforced) names them in its words and basis, passes when Win32_DeviceGuard is unread and CiTool lists one in effect, enforced and covering user mode, and is unknown when the two reads disagree; an unread list is unknown, never none; an agent before 0.321 is judged as before. unit-app-control-policies.mjs (CI, 49 checks): the guard refusing other arguments, path, a second process, no or a longer time limit, no output bound; the sanitiser on hostile input; every judge case; under pwsh the function against a stand-in CiTool in six worlds (list with a brace in a name, exit 5, garbage, over 256 KB, a hang stopped at 15 s, missing), always exactly -lp -json. Simulated only: CiTool's JSON shape is from Microsoft's documentation, not a real Windows 11 computer; readiness none.",
+      "release": "0.321.0",
+      "tests": [
+        "apps/api/scripts/unit-app-control-policies.mjs",
+        "apps/api/scripts/unit-security-device-control.mjs"
+      ]
     },
     {
       "id": "sec.device-control-posix",
@@ -10511,7 +10534,9 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building pm.linux-pkg-library (0.257): the Zypper install argv is zypper install name=edition (version selection needs it); zypper may then record the package as installed by the user, which changes what a later zypper rm --clean-deps removes. Not verified on a real Leap or SLES machine either way. Investigated in 0.312.0 and stopped (needs a design decision): read from source, zypper's SolverRequester::install (src/SolverRequester.cc, zypper 09c988f6) hands an installed package asked for with a version to updateTo, and setToInstall marks it ResStatus::USER for both zypper install and zypper update, so `zypper update name=edition` does not help; libzypp's SATResolver::solverAddJobsFromPool pushes SOLVER_INSTALL without SOLVER_NOTBYUSER, and libsolv's solver_get_userinstalled (src/userinstalled.c) counts every such job as user-installed, so the mark is lost (the risk is confirmed by source, not by a real Leap). zypper has no command that sets the mark back (zypper packages --autoinstalled only reads it); keeping it would mean the worker writing libzypp's private /var/lib/zypp/AutoInstalled under libzypp's lock, which breaks the library's rule that locks are looked at, never taken, and that nothing changes behind the package manager. Options for the owner: accept and document it; have the worker report which approved packages lost the mark (zypper packages --autoinstalled before and after) without changing it; or allow the AutoInstalled write. Left not_started."
+      "note": "Found building pm.linux-pkg-library (0.257): the Zypper install argv is zypper install name=edition (version selection needs it); zypper may then record the package as installed by the user, which changes what a later zypper rm --clean-deps removes. Not verified on a real Leap or SLES machine either way. Investigated in 0.312.0 and stopped (needs a design decision): read from source, zypper's SolverRequester::install (src/SolverRequester.cc, zypper 09c988f6) hands an installed package asked for with a version to updateTo, and setToInstall marks it ResStatus::USER for both zypper install and zypper update, so `zypper update name=edition` does not help; libzypp's SATResolver::solverAddJobsFromPool pushes SOLVER_INSTALL without SOLVER_NOTBYUSER, and libsolv's solver_get_userinstalled (src/userinstalled.c) counts every such job as user-installed, so the mark is lost (the risk is confirmed by source, not by a real Leap). zypper has no command that sets the mark back (zypper packages --autoinstalled only reads it); keeping it would mean the worker writing libzypp's private /var/lib/zypp/AutoInstalled under libzypp's lock, which breaks the library's rule that locks are looked at, never taken, and that nothing changes behind the package manager. Options for the owner: accept and document it; have the worker report which approved packages lost the mark (zypper packages --autoinstalled before and after) without changing it; or allow the AutoInstalled write. Left not_started. 0.321.0: the owner decided on 2026-12-29 to leave the behaviour as it is: installing a chosen edition with zypper marks the package user-installed, and docs/linux-packages.md says so. No agent writes libzypp's AutoInstalled file. Future scope with that reason.",
+      "scope": "future",
+      "scopeReason": "owner decision 2026-12-29: no agent writes to package-manager files"
     },
     {
       "id": "pm.linux-apk-version-select",
@@ -10944,7 +10969,7 @@
         "apps/api/scripts/e2e-linux-reboot.mjs",
         "apps/web/scripts/e2e-ui.mjs"
       ],
-      "note": "Built in 0.261 (\u00a7263, migration 0206): LinuxRebootPolicy per customer (editable templates, the owner's Sunday 2-3 AM America/New_York among them; no row means people decide every reboot), validated on every read and write, approver reach, revision-checked, audited LINUX_REBOOT_POLICY_CHANGED. rebootDecision applies every mode to a person's request and signs the plan's window from it (now, the install plan's window, or the next occurrence of the reboot window via patch-policy nextOccurrence). Substantial, not complete: the 'schedule' trigger (automation asking for a reboot in the reboot window) is decided and tested but nothing calls it yet, and the reboot window is the policy's own weekly window rather than part E's reboot schedule (pm.linux-reboot-automation). Regraded complete in 0.312.0: the 'schedule' trigger is called. The maintenance sweep's reboot dispatcher (linux-maintenance/linux-dispatchers.ts, batch 11's integration) asks requestReboot with the schedule (basis required only, never over logged-in users, never past the limits), so rebootDecision's automation rules apply and the plan's window is the reboot policy's window intersected with the maintenance window (NO_REBOOT_WINDOW under ten minutes); people approve it as any plan. No approval semantics changed. unit-linux-reboot.mjs (0.312.0) drives the dispatcher from dist (as the policy's last editor, the window's end, the signed schedule's binding, retryable deferral, non-retryable refusal) and requestReboot's own schedule guard. What remains is not missing function but an owner decision recorded in pm.linux-reboot-automation: whether the policy's own weekly reboot window should be replaced by part E's reboot schedule."
+      "note": "Built in 0.261 (§263, migration 0206): LinuxRebootPolicy per customer (editable templates, the owner's Sunday 2-3 AM America/New_York among them; no row means people decide every reboot), validated on every read and write, approver reach, revision-checked, audited LINUX_REBOOT_POLICY_CHANGED. rebootDecision applies every mode to a person's request and signs the plan's window from it (now, the install plan's window, or the next occurrence of the reboot window via patch-policy nextOccurrence). Substantial, not complete: the 'schedule' trigger (automation asking for a reboot in the reboot window) is decided and tested but nothing calls it yet, and the reboot window is the policy's own weekly window rather than part E's reboot schedule (pm.linux-reboot-automation). Regraded complete in 0.312.0: the 'schedule' trigger is called. The maintenance sweep's reboot dispatcher (linux-maintenance/linux-dispatchers.ts, batch 11's integration) asks requestReboot with the schedule (basis required only, never over logged-in users, never past the limits), so rebootDecision's automation rules apply and the plan's window is the reboot policy's window intersected with the maintenance window (NO_REBOOT_WINDOW under ten minutes); people approve it as any plan. No approval semantics changed. unit-linux-reboot.mjs (0.312.0) drives the dispatcher from dist (as the policy's last editor, the window's end, the signed schedule's binding, retryable deferral, non-retryable refusal) and requestReboot's own schedule guard. What remains is not missing function but an owner decision recorded in pm.linux-reboot-automation: whether the policy's own weekly reboot window should be replaced by part E's reboot schedule. 0.321.0, the owner's decision of 2026-12-29: both windows stay. A scheduled reboot needs both the policy's reboot window and the maintenance schedule (the plan's window is their overlap, NO_REBOOT_WINDOW under ten minutes); the policy's own weekly window is not replaced. docs/linux-updates.md and linux-maintenance.md say so. Grades unchanged: built in full, unit-tested; no lab or production use."
     },
     {
       "id": "pm.linux-rings",
@@ -10985,7 +11010,7 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.261: rebootDecision decides trigger 'schedule' (only on the required basis, only under when_required, install_window or reboot_window, halted by the daily limit and the maximum deferrals) and it is unit-tested, but nothing calls it: part E (0.260) builds the reboot schedule and the integrator wires it. A schedule plan still needs its approvers unless direct mode; the policy's own weekly reboot window should be replaced by E's schedule when they are merged. Wired at batch 11's integration: the reboot phase's dispatcher calls requestReboot(\u2026, schedule) with basis 'required' only (never ignoring sessions, never overriding limits), so rebootDecision's schedule rules apply; the plan's window is the intersection of the reboot policy's window and the maintenance window, refused under ten minutes (NO_REBOOT_WINDOW). The sweep runs the reboot phase only when the signed scan says required. The two reboot windows (the reboot policy's and the maintenance schedule's) both still exist; which one should own reboots is an owner decision recorded here. Testing graded none: unit-linux-reboot covers rebootDecision's schedule trigger, but the reboot dispatcher's call from the sweep is not driven by any suite (no suite gives a device a signed 'required' scan under an open reboot window). 0.312.0: testing automated: unit-linux-reboot.mjs constructs LinuxMaintenanceDispatchers from dist and runs the registered reboot dispatcher: it calls requestReboot as the policy's last editor with basis required, ignoreSessions false, overrideLimits false, notAfter the window's end and the signed schedule's binding; a TECHNICIAN_CONNECTED refusal is recorded retryable, AUTOMATION_NOT_ALLOWED not; requestReboot refuses a schedule asking to authorize, ignore sessions or override limits before reading anything. Still not driven end to end (sweep to plan) by a suite with a signed 'required' scan under an open window, and which window owns reboots is still the owner's decision.",
+      "note": "Found in 0.261: rebootDecision decides trigger 'schedule' (only on the required basis, only under when_required, install_window or reboot_window, halted by the daily limit and the maximum deferrals) and it is unit-tested, but nothing calls it: part E (0.260) builds the reboot schedule and the integrator wires it. A schedule plan still needs its approvers unless direct mode; the policy's own weekly reboot window should be replaced by E's schedule when they are merged. Wired at batch 11's integration: the reboot phase's dispatcher calls requestReboot(…, schedule) with basis 'required' only (never ignoring sessions, never overriding limits), so rebootDecision's schedule rules apply; the plan's window is the intersection of the reboot policy's window and the maintenance window, refused under ten minutes (NO_REBOOT_WINDOW). The sweep runs the reboot phase only when the signed scan says required. The two reboot windows (the reboot policy's and the maintenance schedule's) both still exist; which one should own reboots is an owner decision recorded here. Testing graded none: unit-linux-reboot covers rebootDecision's schedule trigger, but the reboot dispatcher's call from the sweep is not driven by any suite (no suite gives a device a signed 'required' scan under an open reboot window). 0.312.0: testing automated: unit-linux-reboot.mjs constructs LinuxMaintenanceDispatchers from dist and runs the registered reboot dispatcher: it calls requestReboot as the policy's last editor with basis required, ignoreSessions false, overrideLimits false, notAfter the window's end and the signed schedule's binding; a TECHNICIAN_CONNECTED refusal is recorded retryable, AUTOMATION_NOT_ALLOWED not; requestReboot refuses a schedule asking to authorize, ignore sessions or override limits before reading anything. Still not driven end to end (sweep to plan) by a suite with a signed 'required' scan under an open window, and which window owns reboots is still the owner's decision. 0.321.0, the owner's decision of 2026-12-29: both windows stay, so the open question above is settled; a scheduled reboot needs the reboot policy's window and the maintenance schedule's, and is asked for only where they overlap (docs/linux-updates.md). Grades unchanged and honest: complete; testing automated by unit-linux-reboot.mjs's dispatcher run, still not driven end to end from the sweep by a suite with a signed 'required' scan under an open window; readiness none.",
       "tests": [
         "apps/api/scripts/unit-linux-reboot.mjs"
       ]
@@ -12399,6 +12424,242 @@
       "tests": [
         "apps/api/scripts/unit-patch-policy.mjs"
       ]
+    },
+    {
+      "id": "sec.trust-contract",
+      "area": "security",
+      "title": "Shared public evidence contract (security/trust-v1.json)",
+      "docs": "docs/security-evidence.md",
+      "release": "0.318.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-trust.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.318.0 (the owner's task of 2026-12-29, §329): scripts/gen-trust.mjs builds security/trust-v1.json from reviewed inputs (security/trust-inputs.json, security/outbound-inventory.json) and renders docs/security-evidence.md; scripts/lib/trust-v1.mjs validates the common keys strictly and refuses verified items without immutable evidence, a commit and a date, and any non-pass check marked verified; overlayRun applies a live run only for the same repository, head repository, workflow, allowed event, scope and commit, never a pull request. unit-trust.mjs (78 cases, synthetic fixture) and gen-trust --check run in CI's check job. One real public run was overlaid in a local dry run (2026-12-29). Not consumed by the public site yet, and no workflow refreshes it (sec.trust-refresh)."
+    },
+    {
+      "id": "sec.outbound-inventory",
+      "area": "security",
+      "title": "Outbound communication inventory held to the code in CI",
+      "docs": "docs/outbound-connections.md",
+      "release": "0.318.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-trust.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.318.0 (§329): security/outbound-inventory.json lists 30 connections (required and optional, default, trigger, data, how to turn off, offline effect) and 47 link-only hosts; scripts/check-outbound.mjs (CI) fails on a host in shipped code that is not listed, a listed host no code names, or a missing code reference. Found and fixed: install.sh's next build sent Next.js telemetry; install.sh and setup-db.sh now export NEXT_TELEMETRY_DISABLED=1 and CHECKPOINT_DISABLE=1. Source review only; network observation is sec.outbound-observation."
+    },
+    {
+      "id": "sec.transparency-docs",
+      "area": "security",
+      "title": "Security & Transparency summary, claim inventory and evaluator overview",
+      "docs": "docs/security-transparency.md",
+      "release": "0.318.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-trust.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.318.0: README Security & Transparency summary below the introduction (the repeated Security and Security assurance sections folded in, old anchors kept); .github/SECURITY.md, docs/security-model.md, docs/rustdesk-security.md and docs/server-security.md reconciled; docs/security-claims.md is the before/after claim inventory with immutable links (15 corrected or narrowed claims, among them step-up defaults off since 0.64, the 0.48 AI reversal, release evidence that ran once); docs/security-transparency.md covers the plain-English overview, controls by area, hardening checklist, AI-assisted development versus product AI, independent review status with a proposed scope and retest plan, the public commitments review and the MSZ-SDS comparison. The markdown link check and §329 hold them; wording itself is reviewed by hand."
+    },
+    {
+      "id": "sec.outbound-observation",
+      "area": "security",
+      "title": "Isolated network observation of a fresh install against the outbound inventory",
+      "docs": "docs/outbound-connections.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.318: the outbound inventory is a source review. A disposable install with egress logged (startup, idle, each optional feature on and off, agent enrolment) would bound the negative finding to an observed build."
+    },
+    {
+      "id": "sec.trust-refresh",
+      "area": "security",
+      "title": "Refresh the security evidence on releases and daily, with the live-run overlay",
+      "docs": "docs/security-evidence.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.318: trust-v1.json and docs/security-evidence.md are a dated snapshot refreshed by hand (node scripts/gen-trust.mjs after editing security/trust-inputs.json). A trusted workflow (push, schedule or release; never a pull request) should overlay matching runs with gen-trust --overlay into an untracked file for the site, and flag stale data after 48 hours."
+    },
+    {
+      "id": "sec.independent-assessment",
+      "area": "security",
+      "title": "Independent security assessment and retest",
+      "docs": "docs/security-transparency.md",
+      "scope": "future",
+      "scopeReason": "Needs the owner to commission a qualified outside assessor; the proposed scope, exclusions, method and retest plan are in docs/security-transparency.md (0.318).",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.318: no independent audit or penetration test has been performed or published as of 2026-12-29; internal reviews only (docs/SECURITY-AUDIT.md)."
+    },
+    {
+      "id": "sec.public-commitments",
+      "area": "security",
+      "title": "Owner-approved public commitments on backdoors, customer data, telemetry and advisories",
+      "docs": "docs/security-transparency.md",
+      "scope": "future",
+      "scopeReason": "Business commitments need the owner's approved wording; 0.318 records the technical basis and the open decisions in docs/security-transparency.md.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.318 public commitments review: disclosure and remediation targets are owner-approved and kept; no-backdoor, no-telemetry, not-selling-data and advisory-publication commitments are not stated and are left to the owner."
+    },
+    {
+      "id": "rel.public-release-evidence-gap",
+      "area": "releases",
+      "title": "Public GitHub releases and their attached evidence lag production",
+      "docs": ".github/SECURITY.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.318 (2026-12-29): the latest published GitHub release is v0.191.2 while production runs 0.233.8 and main 0.238.10; release-assets.yml has run once (v0.191.2) and attaching SHA256SUMS failed. Per-artifact release evidence is being built in S3 (0.320); publishing releases is the owner's decision."
+    },
+    {
+      "id": "sec.installation-health",
+      "area": "security",
+      "title": "Installation health: this installation's own configuration, apart from endpoint compliance",
+      "docs": "docs/installation-health.md",
+      "release": "0.319.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-installation-health.mjs",
+        "apps/api/scripts/e2e-security-center.mjs"
+      ],
+      "note": "The owner's security transparency task of 2026-12-29, items 3 and 4 (batch S2), UNRELEASED. Built in 0.319.0 (§331, migration 0380): GET /security/compliance/installation-health (view, report, JSON export) under security:view, then scope(): a Platform Admin reads the whole installation with the Server security posture as host details, or one customer; a Business Owner only their own (another id 404); a Business User, any technician and an API key are refused. 13 read-only checks (MFA coverage, privileged-account MFA, privileged accounts, standing technician grants, delegated administrators, API key hygiene, secrets meet the rules, secret change dates, session recording key, unsafe switches, database TLS, installed version, database backup), each with severity, scope, masked observed state, time, why, steps, verification, rollback and recheck; unknown (unobservable) and not_applicable kept apart and never counted as pass. Exceptions need a reason, an owner and a 1–365 day expiry, keep the real status, are ended never edited (0380 trigger), and three checks are never exceptable. Facts cached 60 s per authorized scope (at most 256), no outbound call, views audited (INSTALLATION_HEALTH_VIEWED), report and export audited with logOrFail (REPORT_EXPORTED), people masked in exports. Proof: unit-installation-health.mjs (CI) and e2e-security-center.mjs's installation health section (run-e2e.sh) on scratch databases; e2e-ui.mjs has a pass over both pages under axe at 1440 and 375 px (NOT RUN for 0.319.0). Never run on a live installation, so readiness stays none. Certificate expiry and administrative exposure come from the Server security posture and are therefore unknown wherever the host helper cannot read them."
+    },
+    {
+      "id": "sec.host-acceptance-owner-expiry",
+      "area": "security",
+      "title": "Server security accepted risks name an accountable owner and always expire",
+      "docs": "docs/server-security.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.installation-health (0.319.0): an accepted host finding on Security → Server security (admin/host-security/acceptance.ts, migration 0093) may have no expiry (expiresInDays optional) and records who accepted it but no separate owner, unlike installation health exceptions (reason, owner and a required 1–365 day expiry). Installation health shows such an acceptance as 'no expiry'. Changing it alters an existing control and its migration CHECK, so it needs the owner's decision."
+    },
+    {
+      "id": "sec.installation-backup-evidence",
+      "area": "security",
+      "title": "Record dated backup and restore-test evidence for Rem0te's own database",
+      "docs": "docs/installation-health.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.installation-health (0.319.0): Rem0te neither backs up its own database nor can observe a backup or restore test taken outside it, so the backup.database check is always unknown (unmeasured, never pass). An operator-entered, dated, audited record (what, where, last restore test) would let the check show dated evidence instead; until then an exception with an owner and an expiry is the only way to record it. Needs the owner's decision on whether a self-declared record should change the status or only sit beside it."
+    },
+    {
+      "id": "sec.session-authz-timing",
+      "area": "security",
+      "title": "Measure what a signed-in session can still do when its authorization changes mid-session, with timing",
+      "docs": "docs/remote-access-trust.md",
+      "release": "0.320.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.320 (§334, the owner's security transparency task of 2026-12-29). Traced from session-narrowing.ts and unit-msa-live-terms.mjs to enforcement: the console authorizes every request from the database (jwt.strategy.ts validate: status, Platform Admin flag, revocation point; capabilities and scope resolved per request); SessionTermsEvents awaits MsaSessionService.recheckLiveTerms, so exceeding live MSA grants are revoked before a narrowing is answered (only with MSA_GRANTS=on); a temporary grant's lapse waits for the once-a-minute sweep; signed plans are re-authorized at first delivery (ActionsService.dispatchBlock). New e2e-session-authz-timing.mjs (run-e2e.sh, port 4994) races the session's own requests against four changes through their routes (assignment revoked, capabilities narrowed, Platform Admin removed, suspended) and fails if a request that started after the answer was allowed; e2e-msa-policy-narrowing.mjs now records timing and checks each exceeding grant is revoked by the time the narrowing is answered. Results and the limits (a Legacy session is not ended; terminals and transfers are not ended on access loss) are in docs/remote-access-trust.md. Scratch database, loopback API, no real device.",
+      "tests": [
+        "apps/api/scripts/e2e-session-authz-timing.mjs",
+        "apps/api/scripts/e2e-msa-policy-narrowing.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "rel.release-assets-evidence",
+      "area": "releases",
+      "title": "Release assets: an attested source archive, an attested SHA256SUMS that is attached, and signed-target checksums",
+      "docs": "docs/release-verification.md",
+      "release": "0.320.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.320 (§335). The only real run of release-assets.yml (v0.191.2, 2026-12-11, run 48832114626) attached the SBOM and its attestations but failed before SHA256SUMS: gh release download ran outside the checkout ('not a git repository'). Fixed with GH_REPO; the workflow now also attaches rem0te-<tag>-source.tar.gz (git archive of the tag) with provenance and SBOM attestations, refuses to attach SHA256SUMS unless it lists both made assets, attests SHA256SUMS (digests seen, not built), and a manual run signs only from main. release-evidence.mjs writes signed-targets.sha256 from a repository it verified from a pinned root (never a partial list). unit-release-channel.mjs (CI) tests the list; a disposable repository with test keys was checked locally. Not yet run on a release, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-release-channel.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "rel.msz-source-evidence",
+      "area": "releases",
+      "title": "Source evidence workflow: no credentials on pull requests, attestation only on main, bound to the commit",
+      "docs": "docs/release-verification.md",
+      "release": "0.320.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Reviewed in 0.320 (§336): msz-source-evidence.yml runs on pushes to main, pull requests, weekly and on demand; the evidence job is read-only with credentials not persisted and keeps a 30-day artifact (git archive, Syft CycloneDX, commit, SHA256SUMS); only attest-source holds id-token: write, only on a push to main, after checking checksums and that commit.txt is the pushed SHA. §336 pins these. Verified 2026-12-29 with gh attestation verify on run 52568344583 (commit 7b7140b4): provenance and the CycloneDX predicate pass, another file is refused. The artifact expires after 30 days; release-assets.yml now carries a durable attested source archive for releases.",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "docs.trust-pages-s3",
+      "area": "security",
+      "title": "Evaluator pages: remote access trust, agent trust, release verification",
+      "docs": "docs/remote-access-trust.md",
+      "release": "0.320.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Written in 0.320 from source review at 0c0c9af5 (unreleased; production runs v0.233.8): docs/remote-access-trust.md (attended and unattended access per channel, when access needs no one at the computer and who allows it, what each server and relay can observe without encryption claims, mid-session changes with measured timing, queued work, audit and retention), docs/agent-trust.md (enrolment, key custody, identity, revocation, update verification per component; OS code signing vs checksums vs TUF vs attestations; compromised-server consequences and recovery), docs/release-verification.md (every distributed format, what can be checked and how). NOT_IN_APP (evaluator material), linked from updates.md, update-signing.md and README.md by GitHub URL. §334–§336 check the statements that must stay honest.",
+      "tests": [
+        "scripts/check-security-invariants.mjs",
+        "scripts/check-markdown-links.mjs"
+      ]
+    },
+    {
+      "id": "sec.remote-ops-end-on-access-loss",
+      "area": "security",
+      "title": "End a live background terminal or file transfer when its technician loses access",
+      "docs": "docs/remote-access-trust.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.session-authz-timing (0.320). Every console call on a terminal or transfer re-checks scope and capability, so a person who lost access can do nothing more, but no AccessRevokedEvent listener ends the session: the shell or transfer runs on until its idle (15 min) or hard (60 min) limit or until someone ends it. Needs a listener in the remote-ops module ending the person's live sessions with an audited reason, which changes §201's listener list (owner's agreement). Read from the source, not run."
+    },
+    {
+      "id": "agent.signed-pause-remote",
+      "area": "security",
+      "title": "A device-side signed stop for the background terminal and file transfer",
+      "docs": "docs/agent-trust.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building docs.trust-pages-s3 (0.320). The signed pause (control/pause.json) has Actions and Updates scopes only; the terminal and file transfer stop only through the portal's own `remote` containment pause, which a compromised portal controls. A signed `remote` scope the remote worker honours, and a step in incident-recovery.md, would let the release host cut them off. Agent and release-tool change; needs the owner's agreement. Read from the source, not run."
+    },
+    {
+      "id": "rel.os-code-signing",
+      "area": "releases",
+      "title": "OS code signing for the Windows agent and tray (Authenticode) and the macOS worker (Developer ID, notarization)",
+      "docs": "docs/release-verification.md",
+      "scope": "future",
+      "scopeReason": "Needs certificates and an owner decision on where signing keys live; download integrity is already covered by TUF signatures and SHA-256 pins.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Recorded in 0.320 (docs.trust-pages-s3): no binary carries an OS code signature."
+    },
+    {
+      "id": "rel.signed-agent-provenance",
+      "area": "releases",
+      "title": "Per-binary SBOM and build attestation for the signed agent and workers",
+      "docs": "docs/release-verification.md",
+      "scope": "future",
+      "scopeReason": "The agents are built and signed on the release host by design (§56: no CI job builds or signs them); an attestation would need CI builds or a host-side attestation scheme, an owner decision.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Recorded in 0.320 (rel.release-assets-evidence): the signed repository's targets carry SHA-256 and length under TUF signatures, and release-evidence.mjs now lists them as a checksum file, but no per-binary SBOM or provenance exists."
     }
   ]
 }

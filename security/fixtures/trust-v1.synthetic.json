@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "repo": "example-owner/synthetic-product",
+  "claims": [
+    {
+      "id": "synthetic.claim",
+      "version": "1.2.3",
+      "commit": "1111111111111111111111111111111111111111",
+      "reviewedAt": "2026-01-02T03:04:05Z",
+      "evidence": ["https://github.com/example-owner/synthetic-product/blob/1111111111111111111111111111111111111111/src/guard.ts#L10-L20"],
+      "status": "verified",
+      "limitations": "Synthetic data for the contract test; describes no real product.",
+      "title": "A synthetic control",
+      "summary": "Exists only to exercise the validator.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Synthetic"
+    },
+    {
+      "id": "synthetic.unknown-claim",
+      "version": null, "commit": null, "reviewedAt": null, "evidence": [], "status": "unknown",
+      "limitations": "Nothing is known; shown as unknown, never as zero risk.",
+      "title": "An unmeasured control", "summary": "Not measured.", "defaultState": "unknown", "setup": "", "method": "None"
+    }
+  ],
+  "checks": [
+    {
+      "id": "synthetic.ci",
+      "version": "1.2.3",
+      "commit": "1111111111111111111111111111111111111111",
+      "reviewedAt": "2026-01-02T04:00:00Z",
+      "evidence": ["https://github.com/example-owner/synthetic-product/actions/runs/1"],
+      "status": "verified",
+      "limitations": "Synthetic.",
+      "name": "Synthetic CI", "scope": "push to main", "result": "pass",
+      "runUrl": "https://github.com/example-owner/synthetic-product/actions/runs/1"
+    },
+    {
+      "id": "synthetic.weekly",
+      "version": "1.2.3", "commit": "1111111111111111111111111111111111111111", "reviewedAt": "2026-01-01T00:00:00Z",
+      "evidence": ["https://github.com/example-owner/synthetic-product/actions/runs/2"], "status": "failed",
+      "limitations": "Synthetic.", "name": "Synthetic weekly scan", "scope": "schedule", "result": "fail",
+      "runUrl": "https://github.com/example-owner/synthetic-product/actions/runs/2"
+    }
+  ],
+  "connections": [
+    {
+      "id": "synthetic.update-check",
+      "version": "1.2.3", "commit": "1111111111111111111111111111111111111111", "reviewedAt": "2026-01-02T03:04:05Z",
+      "evidence": ["https://github.com/example-owner/synthetic-product/blob/1111111111111111111111111111111111111111/src/update.ts"],
+      "status": "partial", "limitations": "Source review only.",
+      "component": "Server", "destination": "updates.example.org (HTTPS 443)", "purpose": "Optional: version check",
+      "trigger": "An administrator opens Updates", "data": "None", "disable": "Block egress", "offlineImpact": "No version shown",
+      "enabledByDefault": true
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "synthetic.sbom",
+      "version": "1.2.3", "commit": "1111111111111111111111111111111111111111", "reviewedAt": "2026-01-02T03:04:05Z",
+      "evidence": ["https://github.com/example-owner/synthetic-product/releases/download/v1.2.3/sbom.cdx.json"],
+      "status": "verified", "limitations": "Synthetic.",
+      "kind": "CycloneDX SBOM", "url": "https://github.com/example-owner/synthetic-product/releases/download/v1.2.3/sbom.cdx.json",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verification": "gh attestation verify sbom.cdx.json --repo example-owner/synthetic-product"
+    }
+  ],
+  "policyUrl": "https://github.com/example-owner/synthetic-product/blob/1111111111111111111111111111111111111111/SECURITY.md",
+  "reportUrl": null
+}

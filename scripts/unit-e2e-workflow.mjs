@@ -29,3 +29,16 @@ test('each PostgreSQL readiness probe uses its own scratch database', () => {
     assert.ok(service.includes(`--health-cmd "pg_isready -U rem0te -d ${db}"`), db);
   }
 });
+
+test('CI runs event redaction and request pacing regressions alongside collection', () => {
+  const check = jobs.find((job) => job.startsWith('check:'));
+  assert.ok(check);
+  const commands = check.split('\n').map((line) => line.trim());
+  for (const command of [
+    'node apps/api/scripts/unit-event-log-collection.mjs',
+    'node apps/api/scripts/unit-event-log-redaction-paths.mjs',
+    'node --test apps/api/scripts/unit-e2e-reference.mjs',
+  ]) {
+    assert.equal(commands.filter((line) => line === 'run: ' + command).length, 1, command);
+  }
+});

@@ -170,9 +170,16 @@ export function assertSnapshotBlockSafe(script: string): string {
     if (seen.has(name)) return;
     seen.add(name);
     if (depth > 4) fail(`$${name} is assigned through too many steps`);
-    // The name comes from this file's own row literals, matched by [A-Za-z0-9]+ above.
-    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the name comes from this file's own literals, matched by [A-Za-z0-9]+ (0.187)
-    const sources = [...code.matchAll(new RegExp(`\\$${name}\\s*\\+?=\\s*([^;\\n]+?)\\s*(?=;|\\s\\}|\\n|$)`, 'g'))].map((m) => m[1].trim()); // eslint-disable-line security/detect-non-literal-regexp
+    // Look up the PowerShell variable literally. Check every assignment,
+    // including +=, without treating the script as a regular expression.
+    const variable = '$' + name;
+    const assignment = /\s*\+?=\s*([^\s;][^;\n]*?)(?=;|\s\}|\n|$)/y;
+    const sources: string[] = [];
+    for (let i = code.indexOf(variable); i !== -1; i = code.indexOf(variable, i + variable.length)) {
+      assignment.lastIndex = i + variable.length;
+      const match = assignment.exec(code);
+      if (match) sources.push(match[1].trim());
+    }
     if (!sources.length) fail(`$${name} is used in a result but never assigned`);
     for (const src of sources) {
       if (!SNAP_VAR_SOURCE.some((re) => re.test(src))) fail(`$${name} is assigned from "${src}", which is not a checked source`);
@@ -213,9 +220,11 @@ export function assertSnapshotBlockSafe(script: string): string {
 export const PALETTE_BLOCK_START = '# ---- Read-only palette (0.76): security, networking, maintenance';
 const PALETTE_ALLOWED_COMMANDS = /^(Get-[A-Za-z0-9]+|Test-Path|Join-Path|Select-Object|Sort-Object|Confirm-SecureBootUEFI|New-Object|Test-Rem0tePal[A-Za-z]+)$/;
 const PALETTE_FORBIDDEN = /Invoke-|\biex\b|\[scriptblock\]|\.Invoke\(|Add-Type|\b(Set|Enable|Disable|Remove|Start|Stop|Restart|Suspend|Resume|Clear|Register|Unregister|Update|Install|Uninstall|Backup|Unlock|Lock|Out|Export|Write|Rename|Move|Copy|Grant|Revoke|Initialize|Repair|Reset)-[A-Za-z]|DownloadString|DownloadFile|WebClient|\$env:|RecoveryPassword|KeyProtectorId|\.(PartialProductKey|ProductKey|OA3xOriginalProductKey)\b|\.Actions\b|CommandLine|ExecutablePath|\{\s*param\b|\.PrivateKey\b|PrivateKey\(|\.Export\(|CurrentUser/m;
-const PALETTE_STATIC_CALLS = ['[Diagnostics.Stopwatch]::StartNew', '[Environment]::SystemDirectory', '[Globalization.CultureInfo]::CurrentCulture', '[System.Net.Dns]::BeginGetHostAddresses', '[System.Net.Dns]::EndGetHostAddresses', '[datetime]::Parse'];
+// 0.321 (§86, sec.device-control-citool; the owner's decision of 2026-12-29): [Diagnostics.Process]::Start, once, on PALETTE_CITOOL_START_LINE only.
+const PALETTE_STATIC_CALLS = ['[Diagnostics.Process]::Start', '[Diagnostics.Stopwatch]::StartNew', '[Environment]::SystemDirectory', '[Globalization.CultureInfo]::CurrentCulture', '[System.Net.Dns]::BeginGetHostAddresses', '[System.Net.Dns]::EndGetHostAddresses', '[datetime]::Parse'];
 // 0.269 (§272): ToXml, an event's own XML, read by app_control_audit.
-const PALETTE_METHODS = ['AddDays', 'BeginConnect', 'Close', 'ContainsKey', 'EndConnect', 'IndexOf', 'Replace', 'Substring', 'ToString', 'ToUniversalTime', 'ToUpper', 'ToXml', 'Trim', 'WaitOne'];
+// 0.321 (§86): Kill, ReadToEndAsync, Wait and WaitForExit, for CiTool's bounded read only.
+const PALETTE_METHODS = ['AddDays', 'BeginConnect', 'Close', 'ContainsKey', 'EndConnect', 'IndexOf', 'Kill', 'ReadToEndAsync', 'Replace', 'Substring', 'ToString', 'ToUniversalTime', 'ToUpper', 'ToXml', 'Trim', 'Wait', 'WaitForExit', 'WaitOne'];
 /** The host-name rule for dns_lookup and tcp_port: catalog.ts HOSTNAME_RE_SOURCE and migration 0092, character for character (§86). */
 export const PALETTE_HOSTNAME_RE = '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$';
 /** The one process the palette runs, on the one line allowed to. */
@@ -230,6 +239,18 @@ export const PALETTE_EXEC_LINE = "$lines = @(& $w32tm '/query' '/status' | Selec
  */
 export const PALETTE_DSREG_LINE = "$dsLines = @(& $dsreg '/status' | Select-Object -First 200)";
 export const PALETTE_EXEC_LINES = [PALETTE_EXEC_LINE, PALETTE_DSREG_LINE] as const;
+/**
+ * 0.321 (§86, sec.device-control-citool; the owner's decision of 2026-12-29):
+ * the third process the palette runs, and the only one not through the call
+ * operator, so that it can be bounded in time: System32's CiTool.exe with the
+ * one fixed argument line `-lp -json` (list App Control policies, read only),
+ * started without a shell on exactly these lines, each once, waited for at
+ * most 15 seconds and then stopped.
+ */
+export const PALETTE_CITOOL_PATH_LINE = "try { $citool = Join-Path ([Environment]::SystemDirectory) 'CiTool.exe' } catch { $citool = $null }";
+export const PALETTE_CITOOL_PSI_LINE = "$ciPsi = [Diagnostics.ProcessStartInfo]@{ FileName = $citool; Arguments = '-lp -json'; UseShellExecute = $false; RedirectStandardOutput = $true; CreateNoWindow = $true }";
+export const PALETTE_CITOOL_START_LINE = '$ciProc = [Diagnostics.Process]::Start($ciPsi)';
+export const PALETTE_CITOOL_LINES = [PALETTE_CITOOL_PATH_LINE, PALETTE_CITOOL_PSI_LINE, PALETTE_CITOOL_START_LINE, 'if (-not $ciProc.WaitForExit(15000)) {', 'try { $ciProc.Kill() } catch { $null = $_ }', "if ($txt.Length -gt 262144) {"] as const;
 
 export function assertPaletteBlockSafe(script: string): string {
   const a = script.indexOf(`\n${PALETTE_BLOCK_START}`);
@@ -253,6 +274,10 @@ export function assertPaletteBlockSafe(script: string): string {
   if ([...bare.matchAll(/&\s*[$'"({]/g)].length !== PALETTE_EXEC_LINES.length || !PALETTE_EXEC_LINES.every((l) => code.split(l).length === 2)) fail('the call operator is allowed only on the fixed w32tm and dsregcmd lines, each once');
   if (!code.includes("$w32tm = Join-Path ([Environment]::SystemDirectory) 'w32tm.exe'")) fail('w32tm.exe must be System32\'s, by absolute path');
   if (!code.includes("$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe'")) fail('dsregcmd.exe must be System32\'s, by absolute path');
+  // 0.321 (§86): CiTool, once, System32's, with the fixed argument line; nothing else starts a process or names $citool, $ciPsi or $ciProc otherwise.
+  if (!PALETTE_CITOOL_LINES.every((l) => code.split(l).length === 2)) fail('CiTool must be System32\'s, started once with -lp -json, waited for 15 seconds and its output bounded, each on its fixed line');
+  if ((code.match(/\[Diagnostics\.Process\]::Start\(/g) ?? []).length !== 1 || (code.match(/ProcessStartInfo/g) ?? []).length !== 1 || (code.match(/\.Kill\(/g) ?? []).length !== 1) fail('one process start, one ProcessStartInfo and one Kill, for CiTool');
+  if ((code.match(/\$citool = /g) ?? []).length !== 3 || (code.match(/\$ciPsi = /g) ?? []).length !== 1 || (code.match(/\$ciProc = /g) ?? []).length !== 1) fail('$citool, $ciPsi and $ciProc are set only on CiTool\'s fixed lines');
   if (!code.includes(`return ($v -cmatch '${PALETTE_HOSTNAME_RE}')`)) fail('Test-Rem0tePalHost must check the portal\'s host-name rule');
   // 0.140 (§132): certificates only from the four LocalMachine stores, each by its fixed path, each read once.
   const certPaths = [...code.matchAll(/Cert:[^'"\s]*/gi)].map((m) => m[0]);
@@ -521,6 +546,19 @@ if ($state.agentSecret -and $resp -and $resp.data -and $resp.data.eventCollect) 
     } catch { $ecBody = $null; $ecOut = @() }
 }
 # ---- End of event log collection`;
+
+/**
+ * 0.321 (mon.event-log-redaction-monitor-fetch, §337; the owner's decision of
+ * 2026-12-29): the same Protect-Rem0teEventText, taken from the collection
+ * block above (so from redact.ts's one table), defined in the heartbeat
+ * before the Event logs tab's fetch (Get-Rem0teEventLog) and the event
+ * monitor use it on Security log text. The collection block defines it again,
+ * identically.
+ */
+export const EVENT_REDACT_FUNCTION = (() => {
+  const a = EVENT_COLLECT_BLOCK.indexOf('function Protect-Rem0teEventText(');
+  return EVENT_COLLECT_BLOCK.slice(a, EVENT_COLLECT_BLOCK.indexOf('\n}\n', a) + 2);
+})();
 
 export function buildLegacyWindowsScript(o: LegacyScriptOptions): string {
   const hostVal = assertSafe(o.host ?? '', HOSTNAME_RE, 'Server relay host');
@@ -2222,6 +2260,11 @@ function Get-Rem0tePendingUpdates {
     try { \$reboot = [bool](New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired } catch {}
     return @{ pending = \$pending; rebootRequired = \$reboot }
 }
+# 0.321 (mon.event-log-redaction-monitor-fetch, §337; the owner's decision of
+# 2026-12-29): Security log text is redacted here, with event log
+# collection's table, before the Event logs tab's fetch or the event monitor
+# sends it; the server redacts it again.
+${EVENT_REDACT_FUNCTION}
 function Get-Rem0teEventLog(\$p) {
     # The server validates these too. Checking again here is not redundant:
     # this is the process that actually reads the log, and it should not be
@@ -2250,7 +2293,8 @@ function Get-Rem0teEventLog(\$p) {
     \$out = @()
     foreach (\$e in \$raw) {
         \$m = [string]\$e.Message
-        if (\$m.Length -gt 2000) { \$m = \$m.Substring(0, 2000) }
+        if (\$logName -eq 'Security') { \$m = Protect-Rem0teEventText \$m }
+        elseif (\$m.Length -gt 2000) { \$m = \$m.Substring(0, 2000) }
         \$out += @{ timeCreated = \$e.TimeCreated.ToUniversalTime().ToString('o'); eventId = [int]\$e.Id; level = [int]\$e.Level; provider = [string]\$e.ProviderName; message = \$m }
     }
     return \$out
@@ -3186,6 +3230,70 @@ function Get-Rem0tePalDeviceControl {
     catch { \$pu['error'] = Get-Rem0teDiagErrText \$_ }
     return @{ removableStorage = \$rs; appLocker = \$al; appIdService = \$svc; codeIntegrity = \$ci; sources = @{ values = \$more; customLists = \$lists; perUser = \$pu } }
 }
+# 0.321 (sec.device-control-citool, §86; the owner's decision of 2026-12-29):
+# App Control for Business (WDAC) policies from CiTool's own list. System32's
+# CiTool.exe with the one fixed argument line -lp -json (list the policies;
+# it reads, never changes one), started once without a shell, read for at
+# most 15 seconds (then stopped) and 256 KB. Of each policy only its id, its
+# base policy's id, whether it is signed, a system policy, on disk and in
+# effect, and from its options whether it is in audit mode and covers user
+# mode, leave the device: never its name, version or any other option, and
+# at most 64 policies. No CiTool (before Windows 11 22H2), a CiTool that did
+# not finish, exited non-zero or answered something else leaves the list
+# unread, which the server reads as unknown.
+function Get-Rem0tePalCiBool([string]\$seg, [string]\$name) {
+    if (\$seg -match ('"' + \$name + '"\\s*:\\s*(true|false)')) { return (\$Matches[1] -eq 'true') }
+    return \$null
+}
+function Get-Rem0tePalCiPolicies {
+    \$out = @{ read = \$false; ran = \$false; exitCode = \$null; total = 0; policies = @(); error = \$null }
+    \$citool = \$null
+    try { \$citool = Join-Path ([Environment]::SystemDirectory) 'CiTool.exe' } catch { \$citool = \$null }
+    if (-not \$citool -or -not (Test-Path -LiteralPath \$citool -PathType Leaf)) { \$out['error'] = 'CiTool is not on this computer (Windows 11 22H2 and later have it).'; return \$out }
+    \$txt = \$null
+    try {
+        \$ciPsi = [Diagnostics.ProcessStartInfo]@{ FileName = \$citool; Arguments = '-lp -json'; UseShellExecute = \$false; RedirectStandardOutput = \$true; CreateNoWindow = \$true }
+        \$ciProc = [Diagnostics.Process]::Start(\$ciPsi)
+        \$out['ran'] = \$true
+        \$ciRead = \$ciProc.StandardOutput.ReadToEndAsync()
+        if (-not \$ciProc.WaitForExit(15000)) {
+            try { \$ciProc.Kill() } catch { \$null = \$_ }
+            \$out['error'] = 'CiTool did not finish within 15 seconds and was stopped.'
+        }
+        elseif (-not \$ciRead.Wait(5000)) { \$out['error'] = 'The output of CiTool could not be read.' }
+        else {
+            \$out['exitCode'] = [int]\$ciProc.ExitCode
+            \$txt = [string]\$ciRead.Result
+        }
+    }
+    catch { \$out['error'] = Get-Rem0teDiagErrText \$_ }
+    if (\$null -eq \$txt) { return \$out }
+    if (\$out['exitCode'] -ne 0) { \$out['error'] = ('CiTool exited with code ' + [string]\$out['exitCode'] + '.'); return \$out }
+    if (\$txt.Length -gt 262144) { \$out['error'] = 'CiTool answered more than 256 KB.'; return \$out }
+    if (\$txt -notmatch '"Policies"\\s*:\\s*\\[') { \$out['error'] = 'CiTool did not answer with its list of policies.'; return \$out }
+    # A name is free text and may hold a brace: blanked before the list is
+    # cut into one piece per policy; a braced GUID is unbraced.
+    \$body = \$txt -replace '"FriendlyName"\\s*:\\s*"(?:[^"\\\\]|\\\\.)*"', '"FriendlyName":""'
+    \$body = \$body -replace '"\\{([0-9A-Fa-f-]{36})\\}"', '"\$1"'
+    \$guid = '([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})'
+    \$pols = @()
+    \$n = 0
+    foreach (\$seg in @(\$body -split '\\}')) {
+        if (\$seg -notmatch ('"PolicyID"\\s*:\\s*"' + \$guid + '"')) { continue }
+        \$n++
+        if (\$pols.Count -ge 64) { continue }
+        \$cpId = ([string]\$Matches[1]).ToUpper()
+        \$cpBase = \$null
+        if (\$seg -match ('"BasePolicyID"\\s*:\\s*"' + \$guid + '"')) { \$cpBase = ([string]\$Matches[1]).ToUpper() }
+        \$audit = \$null; \$umci = \$null
+        if (\$seg -match '"PolicyOptions"\\s*:\\s*[\\["]') { \$audit = (\$seg -match '"Enabled:Audit Mode"'); \$umci = (\$seg -match '"Enabled:UMCI"') }
+        \$pols += @{ id = \$cpId; baseId = \$cpBase; signed = (Get-Rem0tePalCiBool \$seg 'IsSignedPolicy'); system = (Get-Rem0tePalCiBool \$seg 'IsSystemPolicy'); onDisk = (Get-Rem0tePalCiBool \$seg 'IsOnDisk'); enforced = (Get-Rem0tePalCiBool \$seg 'IsEnforced'); authorized = (Get-Rem0tePalCiBool \$seg 'IsAuthorized'); audit = \$audit; umci = \$umci }
+    }
+    \$out['read'] = \$true
+    \$out['total'] = \$n
+    \$out['policies'] = \$pols
+    return \$out
+}
 # 0.268 (sec.local-admin-passwords, §271): whether Windows LAPS or legacy
 # Microsoft LAPS manages local administrator passwords here. Each Windows LAPS
 # policy root's BackupDirectory (CSP, Group Policy, local configuration) and
@@ -3517,7 +3625,7 @@ function Get-Rem0tePalBaseline {
         try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
         catch {}
     }
-    return @{ identity = (Get-Rem0tePalIdentity); laps = (Get-Rem0tePalLapsPolicy); authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
+    return @{ identity = (Get-Rem0tePalIdentity); laps = (Get-Rem0tePalLapsPolicy); appControlPolicies = (Get-Rem0tePalCiPolicies); authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's
@@ -3717,6 +3825,7 @@ if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.monitor) {
             if (\$hits.Count -gt 0) {
                 \$h = \$hits[0]
                 \$m = [string]\$h.Message
+                if (\$ln -eq 'Security') { \$m = Protect-Rem0teEventText \$m }
                 if (\$m.Length -gt 300) { \$m = \$m.Substring(0, 300) }
                 \$item['newestAt'] = \$h.TimeCreated.ToUniversalTime().ToString('o')
                 \$item['sample'] = @{ eventId = [int]\$h.Id; level = [int]\$h.Level; provider = [string]\$h.ProviderName; message = \$m }
@@ -3725,6 +3834,7 @@ if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.monitor) {
                 \$five = @()
                 foreach (\$h5 in @(\$hits | Select-Object -First 5)) {
                     \$m5 = [string]\$h5.Message
+                    if (\$ln -eq 'Security') { \$m5 = Protect-Rem0teEventText \$m5 }
                     if (\$m5.Length -gt 300) { \$m5 = \$m5.Substring(0, 300) }
                     \$five += @{ eventId = [int]\$h5.Id; level = [int]\$h5.Level; provider = [string]\$h5.ProviderName; message = \$m5; at = \$h5.TimeCreated.ToUniversalTime().ToString('o') }
                 }

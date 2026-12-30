@@ -9621,6 +9621,31 @@ async function securityExceptionsUi(page, f, vp, label) {
 }
 
 /**
+ * 0.319 (sec.installation-health, §331): Installation health opens with axe
+ * clean for a Platform Admin (go() runs axe), lists its checks with a word
+ * for every status, opens one to show the observed state and the steps, and
+ * at 375 px scrolls nowhere sideways; the printable report has its heading,
+ * a table with header cells and the statement, and no console error.
+ */
+async function installationHealthUi(page, vp, label) {
+  await go(page, '/security/compliance/installation-health');
+  const first = page.locator('[data-testid^="ih-check-"]').first();
+  await first.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await page.locator('[data-testid^="ih-check-"]').count() === 13, `${label}: installation health lists 13 checks`, String(await page.locator('[data-testid^="ih-check-"]').count()));
+  check(/not a certification/.test(await page.locator('main').innerText().catch(() => '')), `${label}: installation health says it is not a certification`);
+  await page.locator('[data-testid="ih-check-backup.database"] summary').click().catch(() => {});
+  const obs = await page.locator('[data-testid="ih-check-backup.database"] [data-testid="ih-observed"]').innerText().catch(() => '');
+  check(/Not observable/.test(obs) && /Unknown/.test(await page.locator('[data-testid="ih-check-backup.database"] summary').innerText().catch(() => '')), `${label}: the database backup reads Unknown, with why`, obs);
+  if (vp === 'phone') await noSideScroll(page, `${label} installation health`);
+  await cleanCheck(page, `${label} installation health`);
+  await go(page, '/security/compliance/installation-health/report');
+  await page.locator('table th[scope="row"]').first().waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await page.getByRole('heading', { level: 1, name: 'Installation health report' }).count() === 1 && await page.locator('table th[scope="col"]').count() > 0, `${label}: the printable report has its heading and a table with header cells`);
+  if (vp === 'phone') await noSideScroll(page, `${label} installation health report`);
+  await cleanCheck(page, `${label} installation health report`);
+}
+
+/**
  * 0.127 (sec.policy-engine, §120): the Security policies page opens with axe
  * clean, a new policy starts from a template as a checklist, saving it asks to
  * confirm it is you, an assignment to the customer asks too, the device's
@@ -10409,6 +10434,7 @@ async function coverage035(page, f, vp, label) {
   await kevHistoryUi(page, f, vp, label);
   await remediationRequestsUi(page, f, vp, label);
   await securityExceptionsUi(page, f, vp, label);
+  await installationHealthUi(page, vp, label);
   await scoreWeightsUi(page, f, vp, label);
   await securityPoliciesUi(page, f, vp, label);
   await vulnerabilitiesUi(page, f, vp, label);

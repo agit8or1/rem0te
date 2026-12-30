@@ -132,6 +132,9 @@ page and search across all of it (press <kbd>/</kbd>).
   and the roadmap. The same controls, with effective state, are in Security → Security features.
 - **[update-signing.md](update-signing.md)** — the offline-signed update chain (0.24): what a compromised portal can
   and cannot do, key ceremony, shipping a release, signed-only containment, migrating legacy agents, rotation, recovery.
+- Evaluator pages (on GitHub, 0.320): [remote-access-trust.md](https://github.com/agit8or1/rem0te/blob/main/docs/remote-access-trust.md) (attended and
+  unattended access, mid-session changes, what each server sees), [agent-trust.md](https://github.com/agit8or1/rem0te/blob/main/docs/agent-trust.md),
+  [release-verification.md](https://github.com/agit8or1/rem0te/blob/main/docs/release-verification.md).
 - **[approved-actions.md](approved-actions.md)** — the first approved action (0.26): starting the Print Spooler once,
   approved by passkey on a separate approval signer and verified by the agent; setup, the roster ceremony, results,
   reconciliation, and what is and is not proven. Also the maintenance actions (0.32), direct mode for a single
@@ -207,6 +210,7 @@ page and search across all of it (press <kbd>/</kbd>).
   PSA or another receiver (a control failing or recovering, an exception granted or ended, policy drift), ids and
   listed values only, HMAC-SHA256 with an event id, retried with backoff and held by a containment pause; off until
   added, under `security:configure`.
+- **[installation-health.md](installation-health.md)** — this installation's own configuration (0.319).
 - **[security-exceptions.md](security-exceptions.md)** — security exceptions (0.124): accepting the risk of a failing
   control until a date, at most a year, for a device, a group or a customer; never on a critical control, never
   counted as passing, ended by expiry or changed evidence, under `security:configure`.
@@ -302,6 +306,11 @@ performance and maintain reliable software.
 [Engineering standards](https://github.com/agit8or1/rem0te/blob/main/ENGINEERING_STANDARDS.md) ·
 [Contributing](https://github.com/agit8or1/rem0te/blob/main/CONTRIBUTING.md) ·
 [Release checklist](https://github.com/agit8or1/rem0te/blob/main/docs/RELEASE_CHECKLIST.md)
+
+Transparency (0.318): [overview for evaluators](https://github.com/agit8or1/rem0te/blob/main/docs/security-transparency.md) ·
+[outbound connections](https://github.com/agit8or1/rem0te/blob/main/docs/outbound-connections.md) ·
+[dated evidence](https://github.com/agit8or1/rem0te/blob/main/docs/security-evidence.md) ·
+[claims and their evidence](https://github.com/agit8or1/rem0te/blob/main/docs/security-claims.md)
 
 While no software can be guaranteed free of vulnerabilities, we are committed to
 continually improving its security, reliability and quality. If you discover a

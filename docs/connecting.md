@@ -285,7 +285,7 @@ switches it on.
 |---|---|---|---|---|
 | Legacy, permanent password | No | No (refused, not recorded) | **Only all at once**: *Unlock remote desktop* (an approved action, agent 0.192 or later) restarts RustDesk and ends every session on the device once the agent runs it. It cannot end one session, and does nothing while the device is offline. Revoking or rotating ends nothing | Partly: rotating or revoking stops new Connects from Rem0te, not someone who already has the password, until the device acknowledges a rotation (rotate after use stages one automatically) |
 | Legacy, no password | No | No (refused) | **Only all at once**, as above | Partly, as above |
-| Managed Secure Access, one-time | Yes | Yes | **Once the agent polls**: a signed revocation ends it then, not before | Yes: each session needs its own signed grant |
+| Managed Secure Access, one-time | Yes, for preset technicians when the policy requires it | Yes | **Once the agent polls**: a signed revocation ends it then, not before | Yes: each session needs its own signed grant |
 | Quick Connect or a support invitation (0.241) | **RustDesk's own**: the person reads out the password, or accepts on their screen. Rem0te cannot see which | No | No: the person closes RustDesk | Revoking an invitation stops its Connect in Rem0te, not someone who already has the ID and password |
 
 Marking a Legacy session cancelled or completed on the Sessions page, or a

@@ -2,6 +2,9 @@
 # Reboot Remote — run pending migrations after an app update
 # Usage: sudo bash deploy/scripts/setup-db.sh
 set -euo pipefail
+# The Prisma CLI checks for updates by default; Rem0te sends nothing, so it
+# does not either (0.318, §329; docs/outbound-connections.md).
+export CHECKPOINT_DISABLE=1
 
 CONFIG_DIR=/etc/reboot-remote
 INSTALL_DIR=/opt/reboot-remote/api

@@ -5,6 +5,347 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.321.3] — 2026-12-30 · *Gnarl*
+
+Match snapshot variable names literally in the installer guard and remove its two obsolete scan exceptions. Keep installation health values out of unit-test failures, scope the audit check to the relevant actions and escape backslashes and table delimiters in generated evidence.
+
+Roadmap: no item moved
+
+## [0.321.2] — 2026-12-30 · *Gnarl*
+
+Reconcile the R24 security evidence and installation checks with the R23 scanner, signer and fixture corrections. Preserve both sets of CI tests.
+
+Roadmap: no item moved
+
+## [0.321.1] — 2026-12-30 · *Gnarl*
+
+Integration of 0.321 (Gnarl, the owner's follow-up decisions) onto 0.320.1.
+`docs/route-inventory.json` is regenerated: 0.321's event-collection change
+gained a step-up confirm key, which the inventory records per route (1,128
+routes, every one declared).
+
+Roadmap: no item moved
+
+## [0.321.0] — 2026-12-30 · *Gnarl*
+
+Four of the owner's decisions of 2026-12-29, and four stale statements in the
+bundled docs corrected. Minor release opening 0.321. No migration.
+
+**App Control policies are read from CiTool (`sec.device-control-citool`; §86
+widened, disclosed here).** Until now App Control for Business was judged only
+from `Win32_DeviceGuard`'s two code integrity states, because the guarded
+read-only palette ran no tool but `w32tm` and `dsregcmd`. The owner allowed
+exactly `CiTool.exe -lp -json`. security_baseline's new palette function
+`Get-Rem0tePalCiPolicies` runs System32's CiTool with that one fixed argument
+line. It is the palette's one process not started by the call operator, so
+that it can be bounded in time: `[Diagnostics.Process]::Start` of a
+`ProcessStartInfo` built on fixed lines (`PALETTE_CITOOL_LINES`), no shell,
+stopped after 15 seconds; output over 256 KB is not parsed; at most 64
+policies. **§86's guard and check change in this commit:** the static-call
+list gains `[Diagnostics.Process]::Start` and the method list `Kill`,
+`ReadToEndAsync`, `Wait` and `WaitForExit`, all for this read only, and §86's
+paragraph says so. Of each policy only its id, base policy id, signed, system,
+on disk, in effect, authorized, audit mode and user-mode code integrity leave
+the device; never its name or other options (a name holding a brace is blanked
+before the list is split). The server keeps those closed fields
+(`sanitizeCiPolicies`; base or supplemental decided from the ids). The
+Security tab's *Device control* card lists the policies in effect besides
+Windows' own. *Application control is enforced* names them in its words and
+basis; passes when `Win32_DeviceGuard` is unread and CiTool lists one in
+effect, enforced and covering user mode; is *Unknown* when the two reads
+disagree (a policy waiting for a restart, say). An unread list (no CiTool
+before Windows 11 22H2, a time-out, an error) is *Unknown*, never "none"; an
+agent before 0.321 is judged exactly as before. `Get-Rem0tePalDeviceControl`
+is unchanged, so §239's command list and its "no CiTool" rule still hold.
+
+**Technicians now see redacted Security log text on the event monitor and
+the Event logs tab (`mon.event-log-redaction-monitor-fetch`, §337).** 0.316
+redacted collected Security events but left monitor samples
+(`MonitorEventFingerprint`, alert details) and fetched pages (`EVENT_LOG_QUERY`)
+as the device sent them, only clamped. Now the heartbeat defines
+`Protect-Rem0teEventText` (the collection block's own text of `redact.ts`'s
+table) before the fetch and the monitor block, which redact Security text with
+it before their 2,000- and 300-character clamps. The server redacts again from
+its own facts: a fetched page by the command's validated `logName`
+(`sanitizeEventLogPage`), a monitor's samples by the keys its own rules put on
+the Security log (`sanitizeReport`'s `securityKeys`). Other logs are
+unchanged. Rows stored before 0.321 are not rewritten. An alert quality rule
+that matched a Security message by an account name or address no longer
+matches the redacted text.
+
+**Changing a customer's event-collection policy asks you to confirm it is you
+(§338).** New confirm key `monitoring.eventcollect` (Monitoring &
+notifications), **off by default like every monitoring key** under the owner's
+0.64 rule, so it asks once a Platform Admin sets it to ask. `PUT
+/event-logs/collection` declares it, and `setPolicy` asks after scope and the
+configuration reach, before anything is read or written. Reading the policy
+never asks. **§62's per-file key list gains
+`event-log-collection/event-collection.service.ts`, disclosed here.** The Save
+button says "(re-authenticate)" when it asks.
+
+**Linux decisions recorded.** `zypper install name=edition` keeps marking the
+package user-installed. No agent writes to package-manager files, so
+`pm.linux-zypper-autoinstalled` is future scope with that reason, and
+`docs/linux-packages.md` says so. The reboot policy keeps its own window: a
+scheduled reboot needs both the policy's reboot window and the maintenance
+schedule, and is asked for only where they overlap. `docs/linux-updates.md`
+had said automatic reboot requests were "not yet wired" (wired since 0.312);
+it now says this.
+
+**Docs corrected against the code** (found in 0.316.1's trim):
+`staged-patching.md` said device groups are not a patch-policy scope (they are
+since 0.304.1, with tags and sites); `software-deployment.md`'s "residual
+gap" said the agent does not install with `winget install --manifest` (it has
+since 0.184); `approved-actions.md` said "Thirteen actions, on Windows only"
+(Linux actions came later); `script-library.md` said no Linux script runs (a
+POSIX sh version has since 0.309.1). The docs bundle grows by about 2.7 KB and
+stays under §231's bound.
+
+**Proof.** `unit-app-control-policies.mjs` (new, CI; 49/0, with pwsh 7.4 on
+Linux, the function against a stand-in CiTool in six worlds including a hang
+stopped at 15 s); `unit-event-log-redaction-paths.mjs` (new, CI; 24/0, the
+fetch and monitor block under pwsh byte for byte against
+`redactSecurityEvent`); `e2e-event-log-collection.mjs` (`run-e2e.sh`, every
+confirm key set to ask: the step-up, both server paths; 52/0) on a scratch database;
+`unit-security-findings.mjs` gains the new baseline key. All simulated: no real
+Windows computer has run CiTool or sent a redacted page or sample.
+
+Roadmap: `sec.device-control-citool` (complete, automated), `mon.event-log-redaction-monitor-fetch` (complete, automated), `mon.event-collection-step-up` (new, complete, automated), `pm.linux-zypper-autoinstalled` (future scope), `pm.linux-reboot-policy` (note: both windows), `pm.linux-reboot-automation` (note: both windows)
+
+## [0.320.1] — 2026-12-30 · *Plinthe*
+
+Integration of the owner's security transparency task (2026-12-29): 0.318
+(Lumen, S1), 0.319 (Plumb, S2) and 0.320 (Plinthe, S3) onto 0.317.2 with the
+owner's 0.314.2 test fix.
+
+- The README, `docs/security-transparency.md`, `docs/rustdesk-security.md` and
+  `docs/server-security.md` linked the S2 and S3 pages as "in preparation";
+  they now link the pages, which exist on this branch (unreleased).
+- Corrections S3 found in pages S1 owns, checked against the code:
+  - `rustdesk-security.md` named fields that do not exist: the connect path
+    is decided by the access policy's controls (`AccessPolicy.controls`,
+    `RemoteAccessPolicy`), not a `credentialMode`, and the stored password is
+    `RustdeskNode.permanentPassword` (AES-256-GCM), not `encryptedPassword`.
+  - Its compromised-portal row said a portal on signed agents can do "only
+    what the signed catalog, the approval signer and TUF allow". The remote
+    terminal and file transfer are driven through the portal and are not
+    bound by them; the row now says so and links remote access trust.
+  - `security-model.md` listed device-enforced consent and view-only as not
+    built; that holds for Legacy connections only. Managed Secure Access
+    enforces view-only, and consent for preset technicians when the policy
+    requires it (`msa/connect-terms.ts`).
+  - `connecting.md`'s consent column for Managed Secure Access said "Yes"; it
+    now says "for preset technicians when the policy requires it".
+
+Roadmap: no item moved
+
+## [0.320.0] — 2026-12-29 · *Plinthe*
+
+The owner's security transparency task of 2026-12-29, batch S3: sessions and
+authorization, agent trust, and release evidence. Unreleased; production runs
+v0.233.8.
+
+**Release assets: `SHA256SUMS` had never been attached.** `release-assets.yml`
+has run once, for v0.191.2 on 2026-12-11. It attached the SBOM and both of its
+attestations, which `gh attestation verify` confirms as of 2026-12-29. Then it
+failed on `gh release download`. That command ran in a download directory
+outside the checkout, so `gh` had no repository to work with and stopped with
+"not a git repository". No release has ever had the `SHA256SUMS` the workflow
+promised. Since the workflow failed, this was not a silent loss, but the
+release still went out without the file. Fixes and additions (§335):
+
+- The fix: `GH_REPO` is now set.
+- `rem0te-<tag>-source.tar.gz` is attached. It is a `git archive` of the tag,
+  with a provenance attestation and an SBOM attestation.
+- `SHA256SUMS` must list both assets the workflow made, or it is not
+  attached. It is attested before it is attached. The attestation records
+  the digests the workflow saw. It does not claim the workflow built those
+  files.
+- A manual run signs only when it was dispatched from `main`.
+- `scripts/release-evidence.mjs` writes `signed-targets.sha256`, but only
+  from a signed repository it verified against the pinned root. The file
+  lets anyone check an agent, worker or installer downloaded from a portal
+  with `sha256sum -c`.
+
+**The source-evidence workflow is now checked (§336).** Its evidence job runs
+on pull requests and has no write permission. Its signing job runs only on a
+push to `main`, after checking that the evidence belongs to the pushed
+commit. Run 52568344583 was verified on 2026-12-29: its provenance and its
+CycloneDX SBOM attestation both pass, and `gh attestation verify` refuses a
+different file.
+
+**Authorization changed mid-session, measured (§334).** A new suite,
+`e2e-session-authz-timing.mjs`, sends a signed-in session's requests back to
+back while a second person takes its access away through the console. It
+covers four changes: a technician assignment revoked, capabilities narrowed,
+Platform Admin removed, and the account suspended. The test fails if any
+request that started after the change was answered was still allowed.
+`e2e-msa-policy-narrowing.mjs` now also records timing. It checks that every
+live managed session exceeding the narrowed policy is revoked before the
+narrowing is answered. Measured on 2026-12-29, on a loopback test API with a scratch database. No request that started after a change was answered was allowed, and the first refusal came 9–22 ms after the answer. In the managed-session suite, all 11 grants under 7 triggers were already revoked when the answer arrived. A temporary grant that lapses is the exception: the sweep caught it 41 s later. What this does not cover: a Legacy RustDesk session is not ended by any of these changes, and neither is a running terminal or file transfer (`sec.remote-ops-end-on-access-loss`).
+
+**Evaluator pages.** `docs/remote-access-trust.md`, `docs/agent-trust.md` and
+`docs/release-verification.md` are new. They are kept out of the in-app
+bundle and linked by GitHub URL. They state, from source, things the older
+pages did not:
+
+- A Legacy RustDesk session is not ended by the server, and the person at the
+  computer is not asked.
+- `attendedConsent` binds preset technicians only.
+- The terminal and file transfer show nothing on the device's screen, and
+  pass through the server's database in plain form while in transit.
+- No binary has an OS code signature.
+
+Roadmap: `sec.session-authz-timing` (new, complete), `rel.release-assets-evidence` (new, complete), `rel.msz-source-evidence` (new, complete), `docs.trust-pages-s3` (new, complete), `sec.remote-ops-end-on-access-loss` (new, planned), `agent.signed-pause-remote` (new, planned), `rel.os-code-signing` (new, future), `rel.signed-agent-provenance` (new, future), `sec.sbom-release` (note: the first run's failure)
+
+## [0.319.0] — 2026-12-29 · *Plumb*
+
+UNRELEASED (on the cs-r24 stack; production runs v0.233.8). Batch S2 of the
+owner's security transparency task of 2026-12-29 (items 3 and 4):
+**installation health**, the part of the Security & Compliance Center that
+reads this installation's own configuration, kept apart from endpoint
+compliance, policy scores and customer findings (§331, migration 0380,
+`docs/installation-health.md`).
+
+### Added
+
+- **Installation health** (`/security/compliance/installation-health`), opened
+  from the Security & Compliance page's header (no new sidebar entry: the
+  sidebar's 950 px budget has no room).
+  Thirteen read-only checks:
+  - who can sign in and with what: MFA coverage, privileged-account MFA, the
+    privileged accounts, Business Users with administrative permissions;
+  - standing access: technician assignments with no end date, and API keys
+    that never expire or have not been used for 90 days;
+  - keys and secrets: whether ENCRYPTION_KEY and the signing secrets meet the
+    rules (never their values), the session recording key, when secrets were
+    last changed;
+  - settings: unsafe switches (NODE_ENV, background jobs switched off,
+    MSA_GRANTS), TLS to a database on another host;
+  - the installed version, Node.js and last migration;
+  - Rem0te's own database backups.
+
+  Each check shows its severity, scope, masked observed state, when it was
+  read, why it matters, the steps, verification, rollback and recheck.
+  Unknown (what Rem0te cannot observe: its own backups, when secrets
+  changed, an unreadable source) and Not applicable are separate statuses.
+  Neither is ever counted as passing.
+- **Who reads it.** A Platform Admin reads the whole installation, with Server
+  security's posture as host details, or names one customer. A Business Owner
+  reads only their own customer; another customer's id is a 404. A Business
+  User (with or without `security:view`), every technician whatever the grant
+  carries, and an API key are refused. The server enforces this on every
+  route, on the cache and on direct URLs.
+- **Exceptions** with a reason, an owner and an expiry of 1–365 days (no
+  default, no "never"). Granting needs `security:configure` and names the
+  step-up keys `server.security` and `security.exception`. The check keeps its
+  real status and is counted as Excepted, never as Pass. Exceptions are ended
+  (revoked or expired) and kept; migration 0380's trigger refuses any edit.
+  Privileged-account MFA, the secrets and the unsafe switches can never be
+  excepted.
+- **A printable, accessible report** and a **JSON export**, both redacted and
+  carrying version, scope, exceptions, limitations and timestamps. Opening the
+  page is audited (`INSTALLATION_HEALTH_VIEWED`). The report and export are
+  audited as `REPORT_EXPORTED` before they leave.
+- Nothing is transmitted: there is no outbound call, webhook, integration
+  event or public API route. Facts are cached 60 seconds per authorized scope,
+  and no schedule runs the checks.
+
+### Security
+
+- Disclosed invariant list changes, each for this new reader: §116's list of
+  files that may name `security:view` and §117's list for `security:configure`
+  add `security-center/installation-health.(service|controller).ts`; the
+  confirm check's per-file step-up keys add `installation-health.service.ts`
+  (`security.exception`, `server.security`). The read routes declare `@NoStepUp()` and
+  `@NoSignedApproval()` per handler, so neither exemption reaches the grant
+  route.
+
+### Tests
+
+- `unit-installation-health.mjs` (CI): decisions, unknown versus not
+  applicable, exceptions never counted as pass, masking, the database place,
+  0380's lists equal to the catalog, purity.
+- `e2e-security-center.mjs` (run-e2e.sh) gains an installation health part:
+  - every identity: Platform Admin, both Business Owners, Business Users with
+    and without `security:view`, a technician, a temporary grant, an owner of
+    another customer acting as a technician, expired and revoked grants, an
+    API key, no session;
+  - two customers and a second tenant, direct URLs, report downloads, and
+    export contents limited to the caller's data;
+  - exception rules, database CHECKs and the trigger, the cache's scope;
+  - audit rows, and no webhook delivery or integration event queued.
+- `e2e-ui.mjs` gains a pass over both pages (axe, 1440 and 375 px). It was
+  NOT RUN for this release: the browser suite needs a full web build and stack.
+
+Roadmap: `sec.installation-health` (new, complete, automated), `sec.host-acceptance-owner-expiry` (new, not started), `sec.installation-backup-evidence` (new, not started)
+
+## [0.318.0] — 2026-12-29 · *Lumen*
+
+**Security transparency, part one (S1 of the owner's task of 2026-12-29): a
+shared evidence file CI validates, an outbound connection inventory CI holds to
+the code, a README summary, and the four security pages and the security policy
+reconciled with what the code does.** New invariant §329. Everything here is
+**unreleased**: production runs 0.233.8.
+
+- **`security/trust-v1.json`**, the contract shared by the MSP Zero products.
+  - `scripts/gen-trust.mjs` generates it from reviewed inputs
+    (`security/trust-inputs.json` and `security/outbound-inventory.json`), and
+    renders `docs/outbound-connections.md` and `docs/security-evidence.md` from
+    the same data.
+  - `scripts/lib/trust-v1.mjs` validates it strictly. It refuses a *verified*
+    item without immutable evidence, a commit and a date, a failed or skipped
+    check shown as verified, a branch link, and tokens or private addresses.
+  - Live run results can be overlaid at build time only for the same
+    repository, workflow, event, scope and commit. Never from a pull request,
+    and never into a tracked file.
+  - `scripts/unit-trust.mjs` (78 cases, with a synthetic fixture) runs in
+    CI's `check` job.
+- **The outbound inventory.**
+  - 30 destinations, each with its port, trigger, default, data sent, how to
+    turn it off and what happens offline, plus 47 hosts that are only links.
+  - `scripts/check-outbound.mjs` fails CI when shipped code names a host the
+    inventory does not list, or the inventory lists one no code names.
+- **Found and fixed:** the installer's `next build` sent Next.js's anonymous
+  telemetry, and `prisma generate` its update check. `install.sh` and
+  `setup-db.sh` now turn both off. No telemetry, licence check or crash
+  reporting was found in Rem0te's own code. That is a source review; no
+  network observation has been run.
+- **Claims corrected** (`docs/security-claims.md`, before and after, with
+  links at full commits):
+  - Revealing a password, activating a temporary grant, creating an API key
+    and direct-mode requests are not re-confirmed by default since 0.64. Only
+    an MFA-verified session is needed.
+  - The AI row still described 0.34. In 0.48 the owner reversed it (§41).
+  - The approved-action catalog has twelve actions, not two.
+  - Update trust is *Signed only* from 0.202.
+  - Patching restarts only under the opt-in rule.
+  - The relay's view of a session is RustDesk's design, not something this
+    project measured.
+  - The release SBOM workflow has run once, for v0.191.2, and attaching its
+    checksums failed.
+- **README.** A *Security & Transparency* summary sits below the introduction.
+  It replaces the repeated *Security* and *Security assurance* sections, and
+  their old anchors still work.
+- **`.github/SECURITY.md`** adds fixed versions, upgrading, following updates
+  and the dated release gap. It also notes that private reporting was enabled
+  and checked on 2026-12-29: it needs a GitHub account, and nothing was
+  submitted.
+- **`docs/security-transparency.md`** (evaluators) covers:
+  - what is protected, from whom, and who keeps power;
+  - controls by area, and a hardening checklist with checks and rollback;
+  - AI-assisted development (321 of 550 commits on `main` carry an AI
+    co-author trailer; required reviews are not enforced) versus product AI,
+    which is off by default;
+  - independent review: none. It proposes an assessment scope and a retest
+    plan;
+  - a public commitments review, and a comparison with MSZ-SDS.
+- Placeholders link to S2's installation health page, and to S3's remote
+  access trust, agent trust and release verification pages.
+- Docs bundle: +910 bytes.
+
+Roadmap: `sec.trust-contract` (new, complete), `sec.outbound-inventory` (new, complete), `sec.transparency-docs` (new, complete), `sec.outbound-observation` (new, not started), `sec.trust-refresh` (new, not started), `sec.independent-assessment` (new, future), `sec.public-commitments` (new, future), `rel.public-release-evidence-gap` (new, not started)
+
 ## [0.317.8] — 2026-12-30 · *Verge*
 
 Retain the R22 manual update and scanner checks alongside the R23 tests for signed updates, event searches and maintenance.

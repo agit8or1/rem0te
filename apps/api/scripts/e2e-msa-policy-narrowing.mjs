@@ -154,6 +154,7 @@ const poll = (ep, extra = {}) => req('POST', '/msa/agent/poll', { body: { rustde
 const report = (ep, body) => req('POST', '/msa/agent/report', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, ...body } });
 const grantRow = (id) => prisma.msaGrant.findUnique({ where: { id } });
 
+const timings = [];
 const created = {
   businesses: [], users: [], endpoints: [], presets: [], keys: [], retiredKeys: [], temps: [],
   tenantSettings: null, platformPin: undefined, countsBefore: null, policy: undefined,
@@ -337,7 +338,14 @@ async function all() {
     section(title);
     const before = await snapshot();
     const t0 = new Date(Date.now() - 1000);
+    // 0.320 (§334): when the revocation happened, against when the narrowing was asked for and answered.
+    const askedAt = Date.now();
     await act();
+    const answeredAt = Date.now();
+    const atAnswer = await Promise.all(labels.map((l) => grantRow(grants[l]?.id ?? '')));
+    if (!wait) {
+      check(atAnswer.every((x) => x?.state === 'revoked'), `${title.split(':')[0]}: every exceeding grant was already revoked when the narrowing's answer arrived (the listener is awaited)`, J(atAnswer.map((x) => x?.state)));
+    }
     if (wait) {
       for (let i = 0; i < wait; i++) {
         const rows = await Promise.all(labels.map((l) => grantRow(grants[l]?.id ?? '')));
@@ -369,6 +377,9 @@ async function all() {
       check(ok(p) && !handed && !!rv && rv.revocation.all === false && rv.revocation.endpointId === g.ep.id
         && R.revocationEnds(rv.revocation, { grantId: g.id, notBefore: G.isoSeconds(row.notBefore.getTime()) }) && J(rv.revocation.grantIds) === J([g.id]),
         `${l}: ${g.ep.tag}'s next poll hands over a signed revocation the agent verifies, ending exactly that grant`, J({ status: p.status, handed }));
+      timings.push({ trigger, grant: l, viaSweep: !!wait, narrowingMs: answeredAt - askedAt,
+        revokedAfterAskMs: row.revokedAt ? row.revokedAt.getTime() - askedAt : null, revokedBeforeAnswer: !!row.revokedAt && row.revokedAt.getTime() <= answeredAt,
+        revocationHandedOverAfterAnswerMs: rv ? Date.now() - answeredAt : null });
       if (rv) await poll(g.ep, { ack: [rv.revocation.revocationId] });
       const s = await req('GET', `/msa/sessions/grants/${g.id}`, { s: SAd });
       check(ok(s) && s.data?.state === 'revoked' && /waiting for the agent/.test(s.data?.timeline?.status ?? '') && !/ended on/i.test(s.data?.timeline?.status ?? ''),
@@ -601,6 +612,11 @@ try {
   }
   rmSync(REPO, { recursive: true, force: true });
   await prisma.$disconnect();
+}
+if (timings.length) {
+  console.log('\ntimings (0.320, §334; loopback, one machine: ordering is the claim, not the numbers)');
+  for (const t of timings) console.log(`  ${J(t)}`);
+  if (process.env.MSA_NARROWING_TIMING_OUT) writeFileSync(process.env.MSA_NARROWING_TIMING_OUT, `${J({ schema: 'rem0te-msa-narrowing-timing/1', measuredAt: new Date().toISOString(), timings })}\n`);
 }
 console.log(`\nmsa policy narrowing: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of failures) console.error(`  ✗ ${f}`); process.exit(1); }
