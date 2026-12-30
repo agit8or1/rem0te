@@ -292,14 +292,16 @@ async function main() {
       console.log('  (psql is not on PATH: the portal pin cannot be read, so publish takes the latest release; the pin check is not run)');
     }
     const v = execFileSync(TOOL, ['verify', '-repo', PUB, '-trusted-root', path.join(STATE, 'repo/metadata/1.root.json')], { encoding: 'utf8' });
-    check(/verified: root v1, targets v\d+, 11 target\(s\)/.test(v), 'rem0te-release verify accepts the published directory: agent, tray, installer, RustDesk, the Linux and macOS installers and bootstrap, posix/rustdesk.txt (0.212), (0.209) the Windows bootstrap and (0.256) the Linux worker for amd64 and arm64', v);
+    check(/verified: root v1, targets v\d+, 13 target\(s\)/.test(v), 'rem0te-release verify accepts the published directory: agent, tray, installer, RustDesk, the Linux and macOS installers and bootstrap, posix/rustdesk.txt (0.212), (0.209) the Windows bootstrap and the Linux and macOS workers for amd64 and arm64', v);
     // 0.163 (§154): release-evidence.mjs's own verifier, read only, against what go-tuf signed.
     {
       const { verifyRepo } = await import(path.join(ROOT, 'scripts', 'release-evidence.mjs'));
       const readMeta = (f, raw = false) => { try { const b = readFileSync(path.join(PUB, 'metadata', f), 'utf8'); return raw ? b : JSON.parse(b); } catch { return null; } };
       const ev = verifyRepo(readMeta, JSON.parse(readFileSync(path.join(STATE, 'repo/metadata/1.root.json'), 'utf8')));
       const evAgent = ev.targets?.find((x) => x.name === 'windows/rem0te-agent.exe');
-      check(ev.verified === true && evAgent?.custom?.version === v1 && ev.targets.length === 11, 'release-evidence verifies the same published directory from the pinned root (go-tuf\'s signatures, its own canonical JSON)', JSON.stringify({ reason: ev.reason, steps: ev.steps }));
+      check(ev.verified === true && evAgent?.custom?.version === v1 && ev.targets.length === 13
+        && ['amd64', 'arm64'].every((arch) => ev.targets.some((x) => x.name === `macos/${arch}/rem0te-macos-worker`
+          && x.custom?.version === v1 && x.custom?.commit === c1)), 'release-evidence verifies the same published directory from the pinned root (go-tuf\'s signatures, its own canonical JSON)', JSON.stringify({ reason: ev.reason, steps: ev.steps }));
     }
     const t = servedTargets();
     // 0.256 (§258): the Linux management worker, both architectures, with {version, commit} and the owner's root built in.
@@ -309,6 +311,18 @@ async function main() {
       const rootB64 = readFileSync(path.join(STATE, 'repo/metadata/1.root.json')).toString('base64');
       check(w?.custom?.version === v1 && w?.custom?.commit === c1 && sha(bin) === w.hashes.sha256 && bin.includes(Buffer.from(rootB64)) && bin.subarray(0, 4).equals(Buffer.from('\x7fELF', 'latin1')),
         `linux/${a}/rem0te-linux-worker is signed with {version, commit}, an ELF binary, with the owner's root built in`, JSON.stringify(w ?? null));
+    }
+    // The two Darwin builds must be distinct 64-bit Mach-O executables for the advertised CPUs.
+    for (const [arch, cpu] of [['amd64', 0x01000007], ['arm64', 0x0100000c]]) {
+      const name = `macos/${arch}/rem0te-macos-worker`;
+      const w = t[name];
+      const digest = w?.hashes?.sha256;
+      const bin = typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)
+        ? readFileSync(path.join(PUB, 'targets', 'macos', arch, `${digest}.rem0te-macos-worker`)) : Buffer.alloc(0);
+      const rootB64 = readFileSync(path.join(STATE, 'repo/metadata/1.root.json')).toString('base64');
+      check(w?.custom?.version === v1 && w?.custom?.commit === c1 && sha(bin) === w.hashes.sha256 && bin.includes(Buffer.from(rootB64))
+        && bin.length >= 32 && bin.readUInt32LE(0) === 0xfeedfacf && bin.readUInt32LE(4) === cpu && bin.readUInt32LE(12) === 2,
+        `${name} is a signed Mach-O executable for ${arch} with the expected version, commit and root`, JSON.stringify(w ?? null));
     }
     check(t['windows/rem0te-agent.exe']?.custom?.version === v1 && t['windows/rem0te-agent.exe']?.custom?.commit === c1
       && t['windows/rem0te-tray.exe']?.custom?.version === v1 && t['windows/rem0te-tray.exe']?.custom?.commit === c1,
@@ -351,7 +365,7 @@ async function main() {
   section('The portal serves it, and the migration preconditions now see a published signed agent');
   {
     const v = verifyMirror();
-    check(/verified: root v1, targets v\d+, 11 target\(s\)/.test(v), 'the agents\' client accepts what the API serves (verify -mirror)', v);
+    check(/verified: root v1, targets v\d+, 13 target\(s\)/.test(v), 'the agents\' client accepts what the API serves (verify -mirror)', v);
     const st = await req('GET', '/admin/update-trust', { s: S.admin });
     const tg = st.data?.mirror?.targets ?? [];
     const ag = tg.find((x) => x.name === 'windows/rem0te-agent.exe');

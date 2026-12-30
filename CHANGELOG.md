@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.16] — 2026-12-30 · *Escapement*
+
+Preserve the Linux tool, container authorization and signed worker tests alongside the updated browser paging and isolated scratch fixtures.
+
+Roadmap: no item moved
+
 ## [0.311.15] — 2026-12-29 · *Escapement*
 
 Carry forward isolated test fixtures, installer checks and dependency fixes while retaining the branch security changes.
@@ -14,6 +20,12 @@ Roadmap: no item moved
 ## [0.311.14] — 2026-12-29 · *Escapement*
 
 Retain the branch-specific scanner analysis and incorporate the updated R20 dependency lock, fixture isolation, scanner gates and API contract tests.
+
+Roadmap: no item moved
+
+## [0.311.7] — 2026-12-28 · *Escapement*
+
+Exercise the container policy route with a valid clear request so the cross-tenant checks reach authorization. Check all sixteen Linux worker actions and the Linux install tool with no signer. Verify both signed macOS worker targets, including their architecture, embedded trust root, digest and release metadata.
 
 Roadmap: no item moved
 

@@ -173,6 +173,11 @@ for (const os of ['Linux', 'macOS']) {
 // 0.309.2 (pm.software-install, Linux): with a worker that reports linux.packages.install@1, Install software opens the Patches tab.
 {
   const f = base(); f.agentKind = 'standard'; f.readOnlyOs = 'Linux'; f.agentActions = [];
+  f.signer.configured = false;
+  const disabled = states(f);
+  check('Linux with no signer: package install needs configuration and removal stays unsupported',
+    disabled['software-install'].state === 'not_configured' && disabled['software-remove'].state === 'unsupported');
+  f.signer.configured = true;
   const none = states(f)['software-install'];
   check('Linux without a worker: Install software names the management worker', none.state === 'needs_newer_agent' && /--worker/.test(none.reason) && none.need.action === 'linux.packages.install', none.reason);
   f.linuxWorkerActions = ['linux.packages.install@1'];

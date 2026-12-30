@@ -185,6 +185,8 @@ const BODY = {
   'POST /api/v1/proxmox/guests/:id/preview': { reason: REASON },
   'POST /api/v1/proxmox/guests/:id/restart': { reason: REASON },
   'POST /api/v1/proxmox/guests/:id/link': { endpointId: null },
+  // Clearing a policy still requires a reason and a guest in scope.
+  'POST /api/v1/proxmox/guests/:id/ct-policy': { policy: null, reason: REASON },
   'POST /api/v1/proxmox/ct-txns/:id/install': { reason: REASON },
   // 0.276 (§281, §282): a cluster's backup policy, and a snapshot of a guest.
   'POST /api/v1/proxmox/clusters/:id/backup-policy': { reason: REASON, policy: { schema: 'rem0te-pve-backup-policy/1', maxAgeHours: 24, requireVerified: false, rollouts: true, guestInstalls: true, snapshotHours: null } },
