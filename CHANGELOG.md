@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.17] — 2026-12-29 · *Gimbal*
+
+Carry the API contract regression and development lock through the POSIX diagnostic checks.
+
+Roadmap: no item moved
+
 ## [0.308.16] — 2026-12-29 · *Gimbal*
 
 Keep the corrected API contract test and development lock alongside the worker scope tests.
@@ -14,6 +20,12 @@ Roadmap: no item moved
 ## [0.308.15] — 2026-12-29 · *Gimbal*
 
 Include the corrected API contract test and minimatch lock in the Linux worker integration.
+
+Roadmap: no item moved
+
+## [0.308.14] — 2026-12-29 · *Gimbal*
+
+Keep single-line POSIX verifier diagnostics alongside the latest worker scope and workflow regression tests.
 
 Roadmap: no item moved
 
@@ -35,6 +47,12 @@ Bring the Plinth scanner and fixture checks into Gimbal. Wait for the refusal au
 
 Roadmap: no item moved
 
+## [0.308.10] — 2026-12-28 · *Gimbal*
+
+Keep the bounded POSIX diagnostics alongside the updated worker route, fixture isolation and workflow checks.
+
+Roadmap: no item moved
+
 ## [0.308.9] — 2026-12-28 · *Gimbal*
 
 Keep the worker route and tenant schedule tests in sync with the updated parent and its fixture isolation checks.
@@ -47,9 +65,27 @@ Carry the AppLocker validation, isolated test credentials, dashboard paging and 
 
 Roadmap: no item moved
 
+## [0.308.7] — 2026-12-28 · *Gimbal*
+
+Keep only request counts and route categories in the POSIX verifier test. Confirm that a refused installation never proceeds to target or parameter requests without retaining URLs in the failure output.
+
+Roadmap: no item moved
+
+## [0.308.6] — 2026-12-28 · *Gimbal*
+
+Verify that the POSIX diagnostics changes retain the bounded migration tests for both Windows installer variants. No change to either installer.
+
+Roadmap: no item moved
+
 ## [0.308.5] — 2026-12-28 · *Gimbal*
 
 Limit each migration test to the heartbeat’s agent status block. Require the complete error handler and reject unrelated version or rotation logic before running the fixture. Neither installer changes.
+
+Roadmap: no item moved
+
+## [0.308.4] — 2026-12-28 · *Gimbal*
+
+Keep POSIX verifier diagnostics on a single line across the updated R20 tests. Limit labels and output, neutralize terminal controls and CI command markers, and reuse the cleaned label in the failure summary. Test unsafe and ordinary text. Installer behavior is unchanged.
 
 Roadmap: no item moved
 
