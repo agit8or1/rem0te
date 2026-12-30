@@ -12751,6 +12751,82 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.323 (auth.username-sign-in): docs/API-REFERENCE.md at 0.321.1 already lacks 12 routes (installation health, Linux package software, the curated feed, signed policy and others) and 0.323's PATCH /users/:userId/username. Regenerating it (scripts/gen-api-reference.mjs) adds about 1.5 KB of markdown, which with 0.323's sign-in docs takes apps/web/lib/docs-content.generated.ts past §231's 5,333,333 bytes (0.321.1 was at 5,329,036). The bound is not to be raised; the page needs to leave the bundle, shrink, or the bundle needs room another way. Not regenerated in 0.323. CI does not check the page against the route table."
+    },
+    {
+      "id": "sec.feature-security-contract",
+      "area": "security",
+      "title": "Feature security contract: template, pull request section and instructions for every new feature",
+      "docs": "docs/feature-security-contract.md",
+      "release": "0.324.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.324.0 (the owner's security directive of 2026-12-30, development instructions; §344), UNRELEASED. docs/feature-security-contract.md (NOT_IN_APP) is the reusable contract: authorization, input contract, side effects, failure behaviour, secret handling, tests and exceptions, with the approved interfaces, test commands, decision rules and exception process; .github/pull_request_template.md (new) has the Security contract section; CLAUDE.md, AGENTS.md, CONTRIBUTING.md and .github/SECURITY.md say every feature carries it and that generated and AI-edited code gets the same controls. §344 (CI) checks the files, their headings, the references and that no private path is named. Nothing can check that a pull request filled it in: that is review."
+    },
+    {
+      "id": "sec.release-decision",
+      "area": "security",
+      "title": "Release decision record bound to commit, policy and artifact, never allowed from missing evidence",
+      "docs": "docs/security-invariants.md",
+      "release": "0.324.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-release-decision.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.324.0 (directive release-decision section; §345), UNRELEASED. scripts/release-decision.mjs: JSON decision bound to repository, commit, base, workflow and run, a policy digest (invariants script and page, .scan-exceptions.json, every workflow), scanner pins, lockfile digests and the artifact digest; runs count only through trust-v1 overlayRun (repo, head repo, workflow, event, scope, SHA; never a pull request), this run's jobs only from needs inside ci.yml on a push to main; missing, skipped, cancelled, unavailable, pending, stale, failed or mismatched never allows; --verify refuses replay against another commit, changed policy, lockfiles or artifact, expiry and tampering. unit-release-decision.mjs (118 cases, synthetic fixtures) runs in CI's check job. ci.yml's release-decision job runs it ADVISORY ONLY on pushes to main (continue-on-error, read-only, no secrets, nothing needs it); it has not run on GitHub. It cannot see security-scans or source evidence runs from inside ci.yml, so it reports them missing (sec.release-decision-evidence)."
+    },
+    {
+      "id": "sec.release-decision-evidence",
+      "area": "security",
+      "title": "Feed the release decision every workflow's result for the commit, and decide whether it gates releases",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.release-decision (0.324.0): inside ci.yml the decision sees only check, audit and installer (needs); security-scans.yml and msz-source-evidence.yml results for the same commit need a trusted job that collects run records after they complete (a schedule, release or workflow_dispatch job with actions: read), which is a new permission, and whether the decision then blocks tagging or publishing is the owner's decision. Until then publish-release and deploy-production are always denied in CI, by design."
+    },
+    {
+      "id": "sec.control-matrix",
+      "area": "security",
+      "title": "Stack profiles and the security control-to-test matrix, checked against the workflows",
+      "docs": "docs/security-control-matrix.md",
+      "release": "0.324.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-matrix.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.324.0 (directive stack-profile and control-to-test sections; §346), UNRELEASED. security/stack-profiles.json: TypeScript, Go, Rust, PowerShell, POSIX sh, Python, SQL migrations and workflows, each tool with version, pin (checked against the file that fixes it), rules, command, CI job and step (checked to exist) and known limits. security/control-matrix.json: 13 control areas (execution, input, files, authentication, authorization, jobs, secrets, egress, audit, update integrity, dependencies, CI, regression library) mapped to invariant sections, tests (whether CI runs each, from ci.yml and run-e2e.sh) and CI steps; all 13 PARTIAL with their gaps, none COMPLETE. gen-security-matrix.mjs --check (CI) writes docs/security-stack-profiles.md, docs/security-control-matrix.md (both NOT_IN_APP) and CSV and JSON exports. The directive's section-by-section titles are not in the repository, so areas are named by subject (sec.control-matrix-gaps)."
+    },
+    {
+      "id": "sec.control-matrix-gaps",
+      "area": "security",
+      "title": "Close the gaps the security control matrix lists for its PARTIAL areas",
+      "docs": "docs/security-control-matrix.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.control-matrix (0.324.0): All 13 areas are PARTIAL. The largest gaps: no completed code-wide audit of exec sites, input validation, file handling, jobs and secrets (the parallel batch W2's audit had not reported; map its results and regression library here when they land); no proof that every configured outbound destination refuses private addresses; no check that every privileged action writes an audit row; no SQL linter; the Rust toolchain and Postgres image are not pinned by version or digest; the Python helpers' pip requirements are not vulnerability-scanned in CI. The matrix names areas by subject because the owner's directive text (sections 13 to 21 and 27) is not in the repository; the per-section mapping needs that text."
+    },
+    {
+      "id": "sec.file-inventory",
+      "area": "security",
+      "title": "File inventory: every tracked file classified, with the stack profile that checks it",
+      "docs": "docs/security-invariants.md",
+      "release": "0.324.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-matrix.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.324.0 (directive file-inventory section; §347), UNRELEASED. scripts/security-file-inventory.mjs classifies every tracked file by security/file-inventory-rules.json: first-party code by component (api, web, launcher, agent, CI helpers, repository tooling), tests and fixtures, docs (and docs CI reads), generated files with their generator, the vendored Connect kit with its source, binaries and assets, migrations, installers, workflows, infrastructure and configuration; per category, files a stack profile checks and the reason for the rest. security/file-inventory.json holds counts, denominators and SHA-256 digests of each category's sorted paths, never paths. --check (CI) fails on drift, an unclassified file, an unexplained exclusion or a generated category without its generator. Every change that adds, moves or removes a file must regenerate it."
     }
   ]
 }

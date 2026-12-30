@@ -37,6 +37,7 @@ historical: they stay dated and are not refreshed. Releases: production runs
 | DAST (OWASP ZAP against a disposable stack with synthetic data) | schedule | 0.235.3 (`3cf64b93`) | **pass** | verified | 2026-12-28 14:53 UTC | [run](https://github.com/agit8or1/rem0te/actions/runs/52319121384) | Baseline and API scans only; a passing run can still carry warnings. |
 | Weekly quality report (coverage, duplication, bundle size) | schedule | 0.233.7 (`8daedc5c`) | **fail** | failed | 2026-12-26 13:39 UTC | [run](https://github.com/agit8or1/rem0te/actions/runs/51955667294) | Coverage is below its target; see docs/quality-metrics.md. |
 | OpenSSF Scorecard | push to main | 0.238.10 (`7b7140b4`) | **pass** | verified | 2026-12-29 18:35 UTC | [run](https://github.com/agit8or1/rem0te/actions/runs/52568344623) | The run completing is not a score. The published score was 6.9 of 10 for this commit on 2026-12-29; Scorecard grades repository practices, not the product's security. |
+| Release decision record (advisory; gates nothing) | push to main | 0.324.0 (`none`) | **pending** | unknown | unknown | no run | Added in 0.324 (unreleased): ci.yml's release-decision job, on pushes to main only. It has not run on GitHub. It sees only ci.yml's check, audit and installer jobs, so it reports the security scans and source evidence missing and denies publishing and deploying. |
 
 Cadence of scheduled checks, in hours: `main.security-scans-weekly` 168, `main.dast` 168, `main.weekly-quality` 168.
 

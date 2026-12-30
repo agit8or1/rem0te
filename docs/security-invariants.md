@@ -12540,4 +12540,73 @@ it changes and audits; a confirmed Business User is refused; the CLI's dry
 run, refusals and change. **No real account's username has been changed on
 a real server; every test is simulated.**
 
+§344 (0.324) is the feature security contract (`sec.feature-security-contract`,
+the owner's security directive of 2026-12-30, its development-instructions
+section). Every new feature, route, job, agent action, outbound call or
+stored secret defines its authorization, input contract, side effects,
+failure behaviour, secret handling and tests in its pull request.
+[`feature-security-contract.md`](feature-security-contract.md) is the
+template, with the approved interfaces, test commands, decision rules and
+exception process; `.github/pull_request_template.md` has the *Security
+contract* section. Generated code and AI edits get the same controls. The
+check: both files exist and carry every heading of the contract;
+`CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md` and `.github/SECURITY.md` link
+the template and the pull request template; the template page is in
+`NOT_IN_APP`; and none of those six files names a private path. **It
+cannot check that a pull request filled the contract in**; that stays the
+reviewer's job.
+
+§345 (0.324) is the release decision record (`sec.release-decision`).
+`scripts/release-decision.mjs` writes a JSON decision for one commit: the
+allowed actions (tag a release candidate, publish, deploy), the failed
+controls, evidence references, an expiry, the exact reason and the next safe
+action. It is bound to the repository, the commit and base, the workflow and
+run, a policy digest (SHA-256 over the invariants script and page,
+`.scan-exceptions.json` and every workflow file), the scanner pins, the
+lockfile digests and the artifact digest. Workflow runs count only through
+`overlayRun` (§329): same repository and head repository, workflow, an
+allowed event, scope and commit; this run's jobs count only from `needs`
+inside `ci.yml` on a push to `main`. Missing, skipped, cancelled,
+unavailable, pending, stale (over 48 hours), failed or mismatched evidence
+never allows anything. `--verify` refuses a record for another commit
+(replay), a changed policy or lockfile, a missing or changed artifact, an
+expired or an altered record (`decisionSha256` is an integrity digest, not a
+signature). It refuses to run in a `pull_request` context and never writes a
+tracked file. `unit-release-decision.mjs` (CI's `check` job) tests it on
+synthetic fixtures. `ci.yml`'s `release-decision` job runs it **advisory
+only**: on a push to `main`, after `check`, `audit` and `installer` whatever
+their result, with `continue-on-error`, read-only permissions, no secrets and
+no credentials persisted; nothing needs it and no ruleset requires it. The
+security scans and source evidence run in other workflows, so that job
+reports them missing and denies publishing: the honest answer it can give.
+**It had not run on GitHub when 0.324 was written.**
+
+§346 (0.324) is the stack profiles and the control-to-test matrix
+(`sec.control-matrix`). `security/stack-profiles.json` maps each stack
+(TypeScript, Go, Rust, PowerShell, POSIX sh, Python, SQL migrations,
+workflows) to its tools, version pins, rules, file types, commands, CI jobs
+and known limits; `security/control-matrix.json` maps each control area to
+invariant sections, tests and CI steps, with a status (COMPLETE, PARTIAL,
+BLOCKED, NOT APPLICABLE, NOT VERIFIED) and its reason.
+`scripts/gen-security-matrix.mjs --check` (CI) fails when a pin is no longer
+in the file that fixes it, a job or step is gone, a section or test does not
+exist, COMPLETE names a test CI does not run (a test file proves only that a
+test exists), or a short status lists no gaps; it writes
+[`security-stack-profiles.md`](security-stack-profiles.md),
+[`security-control-matrix.md`](security-control-matrix.md) and CSV and JSON
+exports. Configured is not passed: results stay in `security-evidence.md`.
+
+§347 (0.324) is the file inventory (`sec.file-inventory`).
+`scripts/security-file-inventory.mjs` classifies every tracked file by
+`security/file-inventory-rules.json` (first-party code by component, tests
+and fixtures, documentation including documentation CI reads, generated files
+with their generator, vendored code with its source, binaries and assets,
+migrations, installers, workflows, infrastructure, configuration) and records,
+per category, how many files a stack profile checks and why the rest are not.
+`security/file-inventory.json` holds counts and a SHA-256 of each category's
+sorted paths, never the paths. `--check` (CI) fails on a tracked file in no
+category, a category with unchecked files and no reason, a generated category
+with no generator, and on drift: add, move or remove a file and regenerate
+the inventory in the same commit.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

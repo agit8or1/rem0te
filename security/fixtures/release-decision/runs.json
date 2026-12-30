@@ -1,0 +1,38 @@
+[
+  {
+    "repository": "example-owner/synthetic-product",
+    "headRepository": "example-owner/synthetic-product",
+    "workflowPath": ".github/workflows/ci.yml",
+    "event": "push",
+    "scope": "push to main",
+    "headSha": "2222222222222222222222222222222222222222",
+    "status": "completed",
+    "conclusion": "success",
+    "completedAt": "2026-12-30T10:00:00Z",
+    "htmlUrl": "https://github.com/example-owner/synthetic-product/actions/runs/1000000001"
+  },
+  {
+    "repository": "example-owner/synthetic-product",
+    "headRepository": "example-owner/synthetic-product",
+    "workflowPath": ".github/workflows/security-scans.yml",
+    "event": "push",
+    "scope": "push to main",
+    "headSha": "2222222222222222222222222222222222222222",
+    "status": "completed",
+    "conclusion": "success",
+    "completedAt": "2026-12-30T10:00:00Z",
+    "htmlUrl": "https://github.com/example-owner/synthetic-product/actions/runs/1000000002"
+  },
+  {
+    "repository": "example-owner/synthetic-product",
+    "headRepository": "example-owner/synthetic-product",
+    "workflowPath": ".github/workflows/msz-source-evidence.yml",
+    "event": "push",
+    "scope": "push to main",
+    "headSha": "2222222222222222222222222222222222222222",
+    "status": "completed",
+    "conclusion": "success",
+    "completedAt": "2026-12-30T10:00:00Z",
+    "htmlUrl": "https://github.com/example-owner/synthetic-product/actions/runs/1000000003"
+  }
+]

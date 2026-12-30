@@ -5,6 +5,93 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.324.0] — 2026-12-30 · *Rampart*
+
+The rem0te part of the owner's security directive of 2026-12-30 (batch W1):
+development instructions with a feature security contract, a release decision
+record, stack profiles with a control-to-test matrix, and a file inventory.
+Minor release opening 0.324. **Unreleased**: production runs 0.233.8. No
+migration, no API or console change, no new dependency. Four new invariant
+sections (§344–§347). The in-app docs bundle does not grow: every new page is
+in `NOT_IN_APP`.
+
+**Every feature carries a security contract (`sec.feature-security-contract`,
+§344).** `docs/feature-security-contract.md` is the template a pull request
+fills in for any new feature, route, job, agent action, outbound call or
+stored secret: authorization, input contract, side effects, failure
+behaviour, secret handling, tests and exceptions, with the approved
+interfaces (`@RequireCapability`, `@ObjectScope`, `@StepUp`, `@RateLimit`,
+`secret-box`, the signed action catalog, the outbound inventory), the test
+commands, the decision rules and the exception process. The new
+`.github/pull_request_template.md` has the section, the release checklist and
+the §11 report headings. `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md` and
+`.github/SECURITY.md` gain a short section each (extended, not rewritten):
+generated code and AI edits get the same controls. §344 checks the files,
+their headings, the references and that none names a private path; it cannot
+check that a pull request filled the contract in.
+
+**Release decision record (`sec.release-decision`, §345).**
+`scripts/release-decision.mjs` writes one JSON decision per commit: allowed
+actions (tag a release candidate, publish, deploy), failed controls,
+evidence references, expiry (24 hours, or 48 after the oldest passing run),
+the exact reason and the next safe action. It is bound to the repository,
+commit, base, workflow and run, a policy digest (SHA-256 over
+`check-security-invariants.mjs`, `docs/security-invariants.md`,
+`.scan-exceptions.json` and every workflow file), the scanner pins, the
+lockfile digests and the artifact digest. Workflow runs count only through
+0.318's `overlayRun` (same repository and head repository, workflow, event,
+scope and SHA, never a pull request); this run's jobs count only from `needs`
+inside `ci.yml` on a push to `main`. Missing, skipped, cancelled,
+unavailable, pending, stale, failed or mismatched evidence never allows
+anything. `--verify` refuses a record for another commit (replay), a changed
+policy, lockfile or artifact, an expired or an edited one. `decisionSha256`
+is an integrity digest, not a signature. `unit-release-decision.mjs` (118
+cases, synthetic fixtures in `security/fixtures/release-decision/`) runs in
+the `check` job. **New CI job, advisory only, gating nothing:** `ci.yml`'s
+`release-decision` runs on pushes to `main` after `check`, `audit` and
+`installer` whatever their result, with `continue-on-error`, the workflow's
+read-only permissions, no secrets and no credentials persisted; the record
+goes to the step summary and a 30-day artifact, nothing back to the
+repository, and nothing needs the job. From inside `ci.yml` it cannot see the
+security scans or source evidence for the commit, so it reports those missing
+and denies publishing and deploying, which is the honest answer
+(`sec.release-decision-evidence`). It has not run on GitHub.
+`security/trust-inputs.json` lists it as `main.release-decision`, pending and
+unknown.
+
+**Stack profiles and the control-to-test matrix (`sec.control-matrix`,
+§346).** `security/stack-profiles.json` covers TypeScript, Go, Rust,
+PowerShell, POSIX sh, Python, SQL migrations and workflows: each tool's
+version, the file that pins it, rules, file types, command, CI job and step,
+and known limits (for example: the root `scripts/` are not linted, the Rust
+toolchain and the Postgres image are not pinned, no SQL linter).
+`security/control-matrix.json` maps 13 control areas of the directive to
+invariant sections, tests and CI steps: all 13 PARTIAL, each with its
+gaps; none is COMPLETE. `scripts/gen-security-matrix.mjs
+--check` (CI) fails when a pin is no longer in its file, a job or step is
+gone, a section or test does not exist, COMPLETE names a test CI does not
+run, or a short status lists no gaps. It writes
+`docs/security-stack-profiles.md`, `docs/security-control-matrix.md`,
+`security/control-matrix.csv` and `security/control-matrix.export.json`. The
+directive's own section text is not in the repository, so areas are named by
+subject. The parallel code-hardening audit (W2) had not reported; its results
+are not reflected.
+
+**File inventory (`sec.file-inventory`, §347).**
+`scripts/security-file-inventory.mjs` classifies every tracked file (4,027 at
+this commit, 32 categories, none unclassified) by
+`security/file-inventory-rules.json`: first-party code by component, tests and
+fixtures, documentation including what CI reads, generated files with their
+generator, the vendored Connect kit with its source, binaries, migrations,
+installers, workflows, infrastructure and configuration; 2,612 are read by a
+stack profile and each category says why the rest are not.
+`security/file-inventory.json` holds counts and per-category SHA-256 digests
+of the sorted paths, never the paths. `--check` (CI) fails on drift or an
+unclassified file: **every change that adds, moves or removes a tracked file
+must now regenerate it** (`node scripts/security-file-inventory.mjs`).
+
+Roadmap: `sec.feature-security-contract` (new, complete), `sec.release-decision` (new, complete), `sec.release-decision-evidence` (new, not started), `sec.control-matrix` (new, complete), `sec.control-matrix-gaps` (new, not started), `sec.file-inventory` (new, complete)
+
 ## [0.323.0] — 2026-12-30 · *Moniker*
 
 **Sign in with a username (`auth.username-sign-in`, §342–§343), the owner's

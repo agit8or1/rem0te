@@ -401,6 +401,19 @@
       "limitations": "The run completing is not a score. The published score was 6.9 of 10 for this commit on 2026-12-29; Scorecard grades repository practices, not the product's security."
     },
     {
+      "id": "main.release-decision",
+      "name": "Release decision record (advisory; gates nothing)",
+      "scope": "push to main",
+      "result": "pending",
+      "runUrl": null,
+      "version": "0.324.0",
+      "commit": null,
+      "reviewedAt": null,
+      "evidence": [],
+      "status": "unknown",
+      "limitations": "Added in 0.324 (unreleased): ci.yml's release-decision job, on pushes to main only. It has not run on GitHub. It sees only ci.yml's check, audit and installer jobs, so it reports the security scans and source evidence missing and denies publishing and deploying."
+    },
+    {
       "id": "repo.secret-scanning",
       "name": "GitHub secret scanning and push protection (repository setting)",
       "scope": "repository setting",

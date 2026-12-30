@@ -1,0 +1,14 @@
+{
+  "check": {
+    "result": "success",
+    "outputs": {}
+  },
+  "audit": {
+    "result": "success",
+    "outputs": {}
+  },
+  "installer": {
+    "result": "success",
+    "outputs": {}
+  }
+}

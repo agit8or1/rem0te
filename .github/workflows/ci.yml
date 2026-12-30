@@ -112,6 +112,19 @@ jobs:
       - name: Release notes generator
         run: node scripts/unit-release-notes.mjs
 
+      # Release decision, stack profiles, control matrix and file inventory
+      # (0.324, §345–§347). The release decision's tests run on synthetic
+      # fixtures. The profiles' version pins and CI steps must still be in the
+      # files they name; the matrix records whether CI runs each test it
+      # names; every tracked file is in a category of the inventory, and the
+      # committed inventory is what the rules give. Offline.
+      - name: Release decision, stack profiles, control matrix and file inventory
+        run: |
+          node scripts/unit-release-decision.mjs
+          node scripts/unit-security-matrix.mjs
+          node scripts/gen-security-matrix.mjs --check
+          node scripts/security-file-inventory.mjs --check
+
       # Competitive readiness (0.238, §234): the matrix, readiness, tracker,
       # evidence, limitations and ClientSt0r documents are generated from
       # docs/competitive/*.json and docs/roadmap.json; a hand edit, or data
@@ -2462,3 +2475,44 @@ jobs:
         run: |
           go build -v ./...
           go vet ./...
+
+  # Release decision record (0.324, §345). ADVISORY: it gates nothing, no
+  # check requires it, and it never fails the run (continue-on-error, and the
+  # script exits 0 with --advisory). It runs only on a push to main, after
+  # the three required jobs, whatever their result, and records whether this
+  # commit could be tagged, published or deployed, from those jobs' results
+  # (needs), security/trust-v1.json and the policy, lockfile and tool
+  # digests. It has the workflow's read-only permissions and no secrets,
+  # checks out without credentials, fetches nothing and writes nothing back
+  # to the repository: the record goes to the job summary and an artifact.
+  # The security scans and source evidence run in other workflows, so here
+  # they are "missing" and publish or deploy is denied: that is the honest
+  # answer this job can give.
+  release-decision:
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [check, audit, installer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # needs and the base commit go through env, never into the script (§177).
+      - name: Decide (advisory)
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RELEASE_DECISION_BASE: ${{ github.event.before }}
+        run: node scripts/release-decision.mjs --needs-env NEEDS_JSON --action tag-release-candidate --advisory --out "$RUNNER_TEMP/release-decision.json" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Keep the decision record
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-decision
+          path: ${{ runner.temp }}/release-decision.json
+          retention-days: 30

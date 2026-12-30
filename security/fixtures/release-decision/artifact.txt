@@ -1,0 +1,1 @@
+SYNTHETIC release artifact for the release decision unit test (0.324, §345).
