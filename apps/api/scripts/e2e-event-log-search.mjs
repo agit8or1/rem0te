@@ -36,6 +36,7 @@
  * Port 4987 (MONITOR_SWEEP off: the fingerprints are the suite's own).
  * INTEGRATION, not Windows: results are posted the way heartbeat.ps1 posts them.
  */
+import { eventRequestDelay } from './lib/e2e-reference.mjs';
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
@@ -54,6 +55,10 @@ const prisma = new PrismaClient();
 const sfx = randomBytes(3).toString('hex');
 const PW = 'evsearch-e2e-password-123';
 const HOUR = 3_600_000, DAY = 24 * HOUR;
+const { BURST_DEFAULT } = await import(path.join(dist, 'common', 'throttling.js'));
+// Exercise validation and tenant isolation without hitting the burst limit first.
+// Any unexpected 429 must still fail the original assertion.
+const requestDelay = eventRequestDelay(BURST_DEFAULT);
 const { EXPORT_MAX_ROWS } = await import(path.join(dist, 'endpoints', 'endpoint-list.service.js'));
 
 let pass = 0, fail = 0;
@@ -74,7 +79,7 @@ const env = {
 };
 let API;
 async function req(method, p, { s, body, raw } = {}) {
-  await sleep(40);
+  await sleep(requestDelay);
   const h = { 'content-type': 'application/json', 'x-forwarded-for': s?.ip ?? ip() };
   if (s) h.cookie = s.cookie;
   const r = await fetch(`${API.base}${p}`, { method, headers: h, body: body ? JSON.stringify(body) : undefined });

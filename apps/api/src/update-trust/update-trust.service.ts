@@ -165,11 +165,36 @@ export class UpdateTrustService implements OnApplicationBootstrap {
    * after symlinks are resolved, and it must be a regular file.
    */
   targetPath(segments: string[]): string {
+    return this.resolveTarget(segments).real;
+  }
+
+  /** The sendFile root comes from configuration alone, never the request. */
+  targetDownload(segments: string[]): { root: string; name: string } {
+    const { root, name } = this.resolveTarget(segments);
+    return { root, name };
+  }
+
+  private resolveTarget(segments: string[]): { root: string; name: string; real: string } {
     const d = this.repoDir();
-    if (!d || segments.length === 0 || segments.length > 5 || !segments.every((s) => SEGMENT_RE.test(s) && !s.includes('..'))) {
+    if (!d || !this.validTarget(segments)) throw new NotFoundException();
+    let root: string;
+    try {
+      root = path.join(fs.realpathSync(d), 'targets');
+    } catch {
       throw new NotFoundException();
     }
-    return this.contained(path.join(d, 'targets'), segments);
+    const real = this.contained(root, segments);
+    // A symlink replacing targets/ itself can change contained()'s base.
+    // Check the canonical result against the configured boundary as well.
+    if (!real.startsWith(root + path.sep)) throw new NotFoundException();
+    const name = path.relative(root, real);
+    if (path.isAbsolute(name) || !this.validTarget(name.split(path.sep))) throw new NotFoundException();
+    return { root, name, real };
+  }
+
+  private validTarget(segments: string[]): boolean {
+    return segments.length > 0 && segments.length <= 5
+      && segments.every((s) => typeof s === 'string' && SEGMENT_RE.test(s) && !s.includes('..'));
   }
 
   private contained(base: string, segments: string[]): string {
