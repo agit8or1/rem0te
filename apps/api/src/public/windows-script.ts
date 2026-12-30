@@ -170,9 +170,16 @@ export function assertSnapshotBlockSafe(script: string): string {
     if (seen.has(name)) return;
     seen.add(name);
     if (depth > 4) fail(`$${name} is assigned through too many steps`);
-    // The name comes from this file's own row literals, matched by [A-Za-z0-9]+ above.
-    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the name comes from this file's own literals, matched by [A-Za-z0-9]+ (0.187)
-    const sources = [...code.matchAll(new RegExp(`\\$${name}\\s*\\+?=\\s*([^;\\n]+?)\\s*(?=;|\\s\\}|\\n|$)`, 'g'))].map((m) => m[1].trim()); // eslint-disable-line security/detect-non-literal-regexp
+    // Look up the PowerShell variable literally. Check every assignment,
+    // including +=, without treating the script as a regular expression.
+    const variable = '$' + name;
+    const assignment = /\s*\+?=\s*([^\s;][^;\n]*?)(?=;|\s\}|\n|$)/y;
+    const sources: string[] = [];
+    for (let i = code.indexOf(variable); i !== -1; i = code.indexOf(variable, i + variable.length)) {
+      assignment.lastIndex = i + variable.length;
+      const match = assignment.exec(code);
+      if (match) sources.push(match[1].trim());
+    }
     if (!sources.length) fail(`$${name} is used in a result but never assigned`);
     for (const src of sources) {
       if (!SNAP_VAR_SOURCE.some((re) => re.test(src))) fail(`$${name} is assigned from "${src}", which is not a checked source`);
@@ -501,9 +508,9 @@ if ($state.agentSecret -and $resp -and $resp.data -and $resp.data.eventCollect) 
     try {
         $ec = $resp.data.eventCollect
         $ecAllowed = @('Application','System','Security','Setup','Windows PowerShell')
-        $ecMaxBytes = 16384; try { $ecMaxBytes = [int]$ec.maxBytes } catch {}
+        try { $ecMaxBytes = [int]$ec.maxBytes } catch { $ecMaxBytes = 16384 }
         if ($ecMaxBytes -lt 16384) { $ecMaxBytes = 16384 }; if ($ecMaxBytes -gt 524288) { $ecMaxBytes = 524288 }
-        $ecMaxEvents = 1; try { $ecMaxEvents = [int]$ec.maxEvents } catch {}
+        try { $ecMaxEvents = [int]$ec.maxEvents } catch { $ecMaxEvents = 1 }
         if ($ecMaxEvents -lt 1) { $ecMaxEvents = 1 }; if ($ecMaxEvents -gt 500) { $ecMaxEvents = 500 }
         $ecLevels = @(); foreach ($ecL in @($ec.levels)) { if ($null -ne $ecL -and ([string]$ecL -match '^[0-5]$')) { $ecLevels += ('Level=' + [string]$ecL) } }
         $ecOut = @(); $ecBytes = 0; $ecFull = $false
@@ -522,7 +529,7 @@ if ($state.agentSecret -and $resp -and $resp.data -and $resp.data.eventCollect) 
             try { $ecEvs = @(Get-WinEvent -LogName $ecLn -FilterXPath $ecXp -Oldest -MaxEvents $ecLeft -ErrorAction Stop) } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { continue } }
             foreach ($ce in $ecEvs) {
                 if ($ecClock.Elapsed.TotalSeconds -ge 20) { $ecFull = $true; break }
-                $ecMsg = ''; try { $ecMsg = [string]$ce.Message } catch {}
+                try { $ecMsg = [string]$ce.Message } catch { $ecMsg = '' }
                 if ($ecLn -eq 'Security') { $ecMsg = Protect-Rem0teEventText $ecMsg } elseif ($ecMsg.Length -gt 2000) { $ecMsg = $ecMsg.Substring(0, 2000) }
                 $ecPv = [string]$ce.ProviderName; if ($ecPv.Length -gt 128) { $ecPv = $ecPv.Substring(0, 128) }
                 $ecSz = [Text.Encoding]::UTF8.GetByteCount($ecMsg) + [Text.Encoding]::UTF8.GetByteCount($ecPv) + 96
@@ -536,7 +543,7 @@ if ($state.agentSecret -and $resp -and $resp.data -and $resp.data.eventCollect) 
             $ecBody = @{ rustdeskId = $id; agentSecret = $state.agentSecret; events = $ecOut } | ConvertTo-Json -Compress -Depth 4
             Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/enrollment/event-collect') -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($ecBody)) -ContentType 'application/json; charset=utf-8' -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop | Out-Null
         }
-    } catch {}
+    } catch { $ecBody = $null; $ecOut = @() }
 }
 # ---- End of event log collection`;
 

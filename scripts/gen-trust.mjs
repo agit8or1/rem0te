@@ -62,7 +62,7 @@ export function buildTrust(inputs, inv) {
   };
 }
 
-const esc = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const esc = (s) => String(s ?? '').replaceAll('\\', '\\\\').replaceAll('|', '\\|').replace(/\r\n?|\n/g, ' ');
 const def = (v) => (v === true ? 'On' : v === false ? 'Off' : 'Unknown');
 const day = (iso) => (iso ? iso.slice(0, 10) : 'unknown');
 const short = (sha) => (sha ? sha.slice(0, 8) : 'none');

@@ -41,6 +41,12 @@ section('Note text: plain, cleaned, limited, secrets redacted');
   check(ctl && ctl.text === 'abcdef\tg\nh', 'control characters (C0 but tab and LF, DEL, C1) are removed', JSON.stringify(ctl));
   const bidi = P.cleanNoteText('safe\u202Etxt.exe\u200B\u2066x\u2069\uFEFF');
   check(bidi && bidi.text === 'safetxt.exex', 'bidi overrides, zero-width characters and the BOM are removed', JSON.stringify(bidi));
+  for (const [lo, hi] of [[0x200b, 0x200f], [0x2028, 0x202e], [0x2066, 0x2069], [0xfeff, 0xfeff]]) {
+    const hidden = Array.from({ length: hi - lo + 1 }, (_, i) => String.fromCodePoint(lo + i)).join('');
+    const left = String.fromCodePoint(lo - 1), right = String.fromCodePoint(hi + 1);
+    check(P.cleanNoteText('a' + left + hidden + right + 'b')?.text === 'a' + left + right + 'b',
+      'remove only the invisible code points in range ' + lo.toString(16) + '–' + hi.toString(16));
+  }
   check(P.cleanNoteText('   \n\t  ') === null && P.cleanNoteText('') === null && P.cleanNoteText(null) === null && P.cleanNoteText(42) === null, 'blank, empty and non-strings are refused (null)');
   check(P.cleanNoteText('\u202E\u200B') === null, 'text made only of removed characters is refused');
   check(P.cleanNoteText('x y '.repeat(1000))?.text.length === 3999 && P.cleanNoteText('x y '.repeat(1000) + 'zz') === null, 'at most MAX_NOTE_CHARS (4,000) characters');

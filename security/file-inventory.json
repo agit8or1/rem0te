@@ -5,11 +5,11 @@
   "profiles": "security/stack-profiles.json",
   "note": "Counts of tracked files by category, and how many a stack profile checks. Paths are not listed; pathsSha256 is the SHA-256 of the category's sorted path list, joined by newlines. Repository-wide scanners (Gitleaks, Trivy, Semgrep less .semgrepignore) read files beyond these counts and are not counted as a profile.",
   "totals": {
-    "files": 4045,
-    "classified": 4045,
+    "files": 4086,
+    "classified": 4086,
     "unclassified": 0,
-    "checkedByAStackProfile": 2628,
-    "notCheckedByAStackProfile": 1417
+    "checkedByAStackProfile": 2651,
+    "notCheckedByAStackProfile": 1435
   },
   "byKind": {
     "vendored": {
@@ -17,20 +17,20 @@
       "checked": 20
     },
     "generated": {
-      "files": 70,
-      "checked": 6
+      "files": 78,
+      "checked": 8
     },
     "migrations": {
       "files": 233,
       "checked": 233
     },
     "workflows": {
-      "files": 15,
-      "checked": 15
+      "files": 17,
+      "checked": 17
     },
     "tests": {
-      "files": 1427,
-      "checked": 663
+      "files": 1444,
+      "checked": 680
     },
     "binary": {
       "files": 223,
@@ -45,29 +45,29 @@
       "checked": 23
     },
     "config": {
-      "files": 50,
+      "files": 58,
       "checked": 10
     },
     "docs": {
-      "files": 237,
+      "files": 241,
       "checked": 0
     },
     "first-party": {
-      "files": 1658,
-      "checked": 1655
+      "files": 1660,
+      "checked": 1657
     }
   },
   "byProfile": {
-    "typescript": 2017,
+    "typescript": 2038,
     "go": 316,
     "rust": 7,
     "powershell": 6,
     "posix-sh": 24,
     "python": 7,
     "sql": 235,
-    "workflows": 16
+    "workflows": 18
   },
-  "pathsSha256": "71063200aa66893abc6a19ad894a1b296323906307ed141233aa2ee6c6815d65",
+  "pathsSha256": "ffdd035bcdd2d80240a7036ca57ca33f53f867bad8d338811013cfa2a1aa5e59",
   "categories": [
     {
       "id": "vendored-connect-sdk",
@@ -92,14 +92,14 @@
       "description": "Development status views of docs/roadmap.json",
       "generator": "scripts/dev-status.mjs",
       "source": null,
-      "files": 4,
-      "checked": 1,
-      "unchecked": 3,
+      "files": 12,
+      "checked": 3,
+      "unchecked": 9,
       "profiles": {
-        "typescript": 1
+        "typescript": 3
       },
       "uncheckedReason": "Generated views; dev-status.mjs --check (CI) proves they are what the roadmap gives.",
-      "pathsSha256": "d24263337c3089c41febf7d016ff6c3854aeb9033eafd26714e85f1f5b12a9a9"
+      "pathsSha256": "96864b3557bb9dcfbca67f8fc205cc587645fe52878cd286a52b1a8784189617"
     },
     {
       "id": "generated-docs-bundle",
@@ -272,14 +272,14 @@
       "description": "GitHub Actions workflows",
       "generator": null,
       "source": null,
-      "files": 15,
-      "checked": 15,
+      "files": 17,
+      "checked": 17,
       "unchecked": 0,
       "profiles": {
-        "workflows": 15
+        "workflows": 17
       },
       "uncheckedReason": null,
-      "pathsSha256": "d66314e1a9f58a4a8e3197f0b9a6a44cd9ef93ae34bb84e659ab6096c96cd2fd"
+      "pathsSha256": "1cb7a0bf920a2cbe724154baf9fcf32e27e588542686cb39028c1a685c3b5d52"
     },
     {
       "id": "tests-api",
@@ -288,14 +288,14 @@
       "description": "API unit and end-to-end suites, their helpers and fixtures",
       "generator": null,
       "source": null,
-      "files": 469,
-      "checked": 465,
+      "files": 481,
+      "checked": 477,
       "unchecked": 4,
       "profiles": {
-        "typescript": 465
+        "typescript": 477
       },
       "uncheckedReason": "Fixture data (JSON, a gzip capture) is not code; the suites themselves are TypeScript-profile files.",
-      "pathsSha256": "44505cb89f27476a253213d8f472c2bafe93b6576d8a26bc9ea0e7de672ef0ec"
+      "pathsSha256": "f96ead0abb71f122fc10836ff6c3229bd90229c7a2c6b5cec9bb64f3ef66d640"
     },
     {
       "id": "tests-web",
@@ -304,14 +304,14 @@
       "description": "Console unit, browser and screen-reader suites and their helpers",
       "generator": null,
       "source": null,
-      "files": 44,
-      "checked": 43,
+      "files": 48,
+      "checked": 47,
       "unchecked": 1,
       "profiles": {
-        "typescript": 43
+        "typescript": 47
       },
       "uncheckedReason": "The axe baseline is data.",
-      "pathsSha256": "b6a5186df2cce8714e45d33b93776e8387c6d485017dd573c3a3b3e74610e1e6"
+      "pathsSha256": "9dc9e6f4dd36ee44e4c57343723ea4332747256442937f3ee4f51ec99f515a67"
     },
     {
       "id": "tests-agent",
@@ -338,17 +338,17 @@
       "description": "Repository tooling tests, fixtures and the compatibility captures",
       "generator": null,
       "source": null,
-      "files": 323,
-      "checked": 23,
+      "files": 324,
+      "checked": 24,
       "unchecked": 300,
       "profiles": {
         "posix-sh": 2,
         "powershell": 1,
         "python": 3,
-        "typescript": 17
+        "typescript": 18
       },
       "uncheckedReason": "The compatibility captures (scripts/compat/wire) and the synthetic fixtures are recorded data, not code.",
-      "pathsSha256": "f8d72a228d35612c00d4c3e81a3b0c32920e9486bb9d8e5a4d7b7300f41c7282"
+      "pathsSha256": "56119b906590b2b32d6fb93dc9575decb84de2e8806f149e7eb4f9eeb2b01541"
     },
     {
       "id": "tests-lab",
@@ -451,12 +451,12 @@
       "description": "Documentation, policies and templates",
       "generator": null,
       "source": null,
-      "files": 135,
+      "files": 139,
       "checked": 0,
-      "unchecked": 135,
+      "unchecked": 139,
       "profiles": {},
       "uncheckedReason": "Prose. The markdown link check (§228) resolves every relative link; Gitleaks and Trivy read it.",
-      "pathsSha256": "7a1db60f16d715c54d6e63b472af4ec60be96ecfb6ceebb6460bf0765220b2e3"
+      "pathsSha256": "d1b90903848fbe567982c0399df5cb294d3b03e15af5a545d8f8d96713650ac6"
     },
     {
       "id": "config",
@@ -465,9 +465,9 @@
       "description": "Package manifests, compiler, lint and build configuration",
       "generator": null,
       "source": null,
-      "files": 32,
+      "files": 40,
       "checked": 10,
-      "unchecked": 22,
+      "unchecked": 30,
       "profiles": {
         "go": 1,
         "rust": 1,
@@ -475,7 +475,7 @@
         "workflows": 1
       },
       "uncheckedReason": "JSON, YAML and TOML configuration; the manifests are read by pnpm audit, OSV-Scanner and dependency review.",
-      "pathsSha256": "c603c4671d2f7a0030d1b2fc50abd1bf25f32a27278edbcd759e75c3f45e14e2"
+      "pathsSha256": "5369f9afc7993bc663b806753f1e66deb545d614ac747c7961fe5e1ce4e8ea41"
     },
     {
       "id": "code-api",
@@ -484,15 +484,15 @@
       "description": "The API (NestJS), its schema, seeds and build scripts",
       "generator": null,
       "source": null,
-      "files": 944,
-      "checked": 943,
+      "files": 946,
+      "checked": 945,
       "unchecked": 1,
       "profiles": {
         "sql": 1,
-        "typescript": 942
+        "typescript": 944
       },
       "uncheckedReason": "Data inside the component: the curated application catalog (apps/api/src/software/curated-apps.json, gen-curated-publishers.mjs's input).",
-      "pathsSha256": "c5f815309e210d7b6e96e9bfb42d6859054643d0690ffcca61b58ea6a1ace62e"
+      "pathsSha256": "f5f9f047ecb0ed2481af3e85276694b60262fb86c8eaf0967bf206dceb4ebc9b"
     },
     {
       "id": "code-web",

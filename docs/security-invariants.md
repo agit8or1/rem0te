@@ -8525,12 +8525,11 @@ configuration, whose SARIF was byte-identical to CI's, listed four files
 with `--verbose`.
 
 - The scan now sets `--max-target-bytes 8000000`,
-  `--timeout 60 --timeout-threshold 0` and `--verbose`, and keeps
+  `--timeout 360 --timeout-threshold 0` and `--verbose`, and keeps
   `--json-output=semgrep.json`.
 - `scan-gate.mjs --semgrep` refuses to run without that report. It blocks a
-  file skipped for its size or after timeouts, and any rule timeout but the
-  two generic rules on the docs bundle that `.semgrep-gate.json` lists in
-  `knownTimeouts`.
+  file skipped for its size or after timeouts and any rule timeout.
+  The repository requires an empty `knownTimeouts` list.
 - The docs bundle, which ships, is scanned. The changelog, the basemap data
   and, by the owner's decision of 2026-12-19, this script (CI-only tooling)
   are excluded by name and registered under §220.
@@ -10228,9 +10227,13 @@ MDM holds AppLocker (`mdm_managed`), a domain GPO carries the AppLocker
 extension or the effective policy is not the local one (`gpo_managed`), the
 local policy has rules Rem0te did not write (`set_elsewhere`) or changed
 since (`changed_elsewhere`); anything it cannot read is `not_executed`.
+**Executable identity.** Refuse a missing or shadowed PowerShell before
+starting any operation. The absolute path must match the System32 path
+derived from Windows and both must identify the same regular file.
 **Read-back.** After `Set-AppLockerPolicy` (on a file in the agent's
 SYSTEM-only state folder, by System32's Windows PowerShell with a fixed
-command) and the Application Identity service set to automatic and started,
+command and the validated path on standard input, without an execution
+policy override) and the Application Identity service set to automatic and started,
 the agent reads the local and effective policy back: "succeeded" only when
 both are exactly the policy applied and the service runs; unreadable is
 `uncertain`, different is `failed`, and a refused set puts the previous local
@@ -12662,6 +12665,9 @@ shell syntax in an argument reaches the program as literal text; a non-zero
 exit is a status; over-long output and a program that does not finish are
 stopped. The Go timeouts are compiled for Windows (`go vet`) but have not
 run on a real Windows computer.
+Changed in 0.325.9: `applocker_windows.go`'s reviewed count is three, after
+the owner's cs-r24 change that runs its three literal `powershell.exe`
+commands each with a context.
 
 §349 (0.325) is an API key's rights ending at once, the owner's
 defensive-coding directive of 2026-12-30 (its §17). A key is its own machine

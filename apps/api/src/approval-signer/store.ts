@@ -78,9 +78,10 @@
  * new one, never half of either. One process; a promise chain serialises
  * every mutation so two approvals cannot race past the quorum check.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
+import { withPinStaging } from './pin-staging';
 import type { RemediationRecord } from './remediation';
 import type { LinuxScheduleRecord } from './linux-schedule';
 import type { FeedStore, TpRecord } from './third-party';
@@ -254,7 +255,10 @@ export class SignerStore {
   /** The root the operator pinned (version 1), or null when none is pinned. */
   pinnedRoot(): Buffer | null {
     const f = path.join(this.dir, 'update-trust', 'pinned-root.json');
-    return existsSync(f) ? readFileSync(f) : null;
+    try { return readFileSync(f); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    }
   }
   /**
    * CLI only: pin a root. Write-once; `replace` (the operator's explicit
@@ -263,16 +267,25 @@ export class SignerStore {
    */
   pinRoot(raw: Buffer, replace: boolean): boolean {
     const d = path.join(this.dir, 'update-trust');
-    const f = path.join(d, 'pinned-root.json');
-    if (existsSync(f)) {
-      if (!replace) return false;
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      renameSync(f, path.join(d, `pinned-root.${stamp}.replaced`));
-      const st = path.join(d, 'feed.json');
-      if (existsSync(st)) renameSync(st, path.join(d, `feed.${stamp}.replaced`));
-    }
-    writeFileSync(f, raw, { mode: 0o600, flag: 'wx' });
-    return true;
+    const active = path.join(d, 'pinned-root.json');
+    return withPinStaging(this.dir, (f) => {
+      writeFileSync(f, raw, { mode: 0o600, flag: 'wx' });
+      if (replace) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomBytes(8).toString('hex');
+        const old = path.join(d, `pinned-root.${stamp}.replaced`);
+        try { renameSync(active, old); } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+        }
+        try { renameSync(path.join(d, 'feed.json'), path.join(d, `feed.${stamp}.replaced`)); } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+        }
+      }
+      try { linkSync(f, active); } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+        throw e;
+      }
+      return true;
+    });
   }
   feedStore(): FeedStore | null { return this.read<FeedStore>(path.join(this.dir, 'update-trust', 'feed.json')); }
   saveFeedStore(s: FeedStore) { this.write(path.join(this.dir, 'update-trust', 'feed.json'), s); }

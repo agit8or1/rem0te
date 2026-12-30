@@ -165,6 +165,10 @@ const blk = blockOf(hbOf(signed));
   check((hb.match(new RegExp(A.EVENT_COLLECT_BLOCK_START.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? []).length === 1 && hb.indexOf(A.EVENT_COLLECT_BLOCK_START) > hb.indexOf('# Apply a staged RustDesk upgrade.') && hb.indexOf(A.EVENT_COLLECT_BLOCK_END) < hb.indexOf('# ---- The tray (0.36)'),
     'once, after the update block and before the tray: outside the monitor block and the 0.34 update-check block');
   const code = blk.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  check(!/\bcatch\s*\{\s*\}/i.test(code), 'collection never uses an empty catch in either installer');
+  check(code.includes('catch { $ecMaxBytes = 16384 }') && code.includes('catch { $ecMaxEvents = 1 }') && code.includes("catch { $ecMsg = '' }"),
+    'bad limits fall back to the minimum and an unreadable message cannot reuse the last event text');
+  check(code.includes('catch { $ecBody = $null; $ecOut = @() }'), 'discard the failed request and batch without logging credentials or event text');
   const cmds = [...new Set([...code.matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z0-9]+\b/g)].map((m) => m[0]))].filter((c) => c !== 'Protect-Rem0teEventText').sort();
   check(J(cmds) === J(['Get-WinEvent', 'Invoke-RestMethod', 'Out-Null', 'Select-Object']) && J([...new Set(code.match(/ConvertTo-Json/g))]) === J(['ConvertTo-Json']), 'it calls only Get-WinEvent, Select-Object, ConvertTo-Json and one Invoke-RestMethod', J(cmds));
   check(!/Invoke-Expression|\biex\b|Start-Process|wevtutil|Clear-EventLog|Remove-|Set-Content|Out-File|Add-Content|\[scriptblock\]|\$env:|&\s*[$'"(]/i.test(code), 'no expression, process, log clearing, file write, script block or environment read');
@@ -257,6 +261,9 @@ ${blk}
     check(n === 8, 'pwsh: a cap under 16 KB is raised to 16 KB; at 16 KB eight 1,900-character events fit and the rest wait', String(n));
     r = run({ data: { eventCollect: { logs: [{ log: 'System', after: null }], levels: [2], maxEvents: 3, maxBytes: 524288 } } }, bulk);
     check((r.posts[0]?.body?.events?.length ?? 0) === 3 && /\| 3$/.test(r.calls[0] ?? ''), 'pwsh: the event cap is asked of Get-WinEvent and honoured', J(r.calls));
+    r = run({ data: { eventCollect: { logs: [{ log: 'System', after: null }], levels: [2], maxEvents: 'invalid', maxBytes: 'invalid' } } }, bulk);
+    check(r.rr.status === 0 && r.posts.length === 1 && r.posts[0].body.events.length === 1 && /\| 1$/.test(r.calls[0] ?? ''),
+      'pwsh: invalid caps still allow just the first small event', J(r.calls));
     r = run({ data: { monitor: null } }, bulk);
     check(r.rr.status === 0 && r.posts.length === 0 && r.calls.length === 0, 'pwsh: no instruction, nothing read and nothing posted');
     r = run({ data: { eventCollect: { logs: [{ log: 'System', after: '1; Remove-Item C:\\' }], levels: ['2 or 1=1'], maxEvents: 5, maxBytes: 65536 } } }, bulk);
