@@ -170,6 +170,22 @@ export function verifyRepo(readMeta, trustedRoot) {
   };
 }
 
+/**
+ * 0.320 (§335, rel.per-artifact-checksums): the signed targets of a verified
+ * repository as a `sha256sum -c` file, one line per target, so a person who
+ * downloaded an agent, a worker or an installer from the portal can check it
+ * with standard tools. Only from a repository verifyRepo verified: an
+ * unverified one yields null, never a list. A target with no SHA-256, or a
+ * name outside the charset targets use, is left out and counted.
+ */
+export const TARGET_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]*(?:\/[A-Za-z0-9][A-Za-z0-9._+-]*)*$/;
+export function signedTargetSums(v) {
+  if (!v?.verified || !Array.isArray(v.targets)) return null;
+  const ok = v.targets.filter((t) => SHA_RE.test(t.sha256 ?? '') && TARGET_NAME_RE.test(t.name ?? ''));
+  const lines = ok.map((t) => `${t.sha256}  ${t.name}`).sort((a, b) => (a.slice(66) < b.slice(66) ? -1 : 1));
+  return { text: lines.length ? `${lines.join('\n')}\n` : '', listed: ok.length, skipped: v.targets.length - ok.length };
+}
+
 /** Strip comments and dollar-quoted bodies, so a trigger's DELETE is not read as the migration's own. */
 function sqlStatements(sql) {
   let s = sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -510,11 +526,15 @@ function main(argv) {
     `- Signed repository: ${signed.read ? (signed.verified ? `verified from a ${signed.trustedRoot.startsWith('pinned') ? 'pinned' : 'unpinned'} root; agent ${signed.agent?.version ?? 'unlabelled'}${signed.agent?.publishedForThisRelease ? ' (this release)' : ''}` : `not verified: ${signed.reason}`) : 'not read'}`,
     `- Go vulnerability check (govulncheck): ${govuln.length ? govuln.map((g) => `${g.goos} ${g.result === 'affected' ? `affected by ${g.affected}` : g.result}`).join(', ') : 'not given'}`,
     `- Dependencies: ${npm.length} npm packages, ${gomods.length} Go modules (sbom.cdx.json, CycloneDX 1.5)`,
+    `- Signed targets as a checksum file: ${signedTargetSums(signed)?.listed ? `signed-targets.sha256 (${signedTargetSums(signed).listed} targets, from the verified repository; \`sha256sum -c --ignore-missing signed-targets.sha256\`)` : 'none (no verified signed repository read)'}`,
     ...(tbl ? ['', '| Migration | Kind | Why |', '|---|---|---|', tbl] : []),
     '', '_Draft. Prepared by the integrator; published by the owner (docs/releases.md)._', '',
   ].join('\n');
 
   const files = { 'evidence.json': evidenceText, 'sbom.cdx.json': sbomText, 'release-notes.md': notes };
+  // 0.320 (§335): the verified signed targets as a sha256sum file, for people checking a download.
+  const tsums = signedTargetSums(signed);
+  if (tsums?.text) files['signed-targets.sha256'] = tsums.text;
   for (const [f, body] of Object.entries(files)) writeFileSync(join(out, f), body);
   const sums = [...Object.keys(files), ...govuln.map((g) => g.file), ...checks.filter((c) => c.result !== 'skipped').map((c) => `checks/${c.name}.log`)].sort()
     .map((f) => `${sha256(readFileSync(join(out, f)))}  ${f}`).join('\n');

@@ -114,6 +114,20 @@ check(v.verified === false, 'a "trusted" root below its own threshold: refused')
 const reordered = JSON.parse(JSON.stringify(root1)); reordered.signed = Object.fromEntries(Object.entries(reordered.signed).reverse());
 check(ev.verifyRepo(build(), reordered).verified === true, 'key order in the stored JSON does not matter (canonical form is signed)');
 
+console.log('release-evidence: the signed targets as a sha256sum file (0.320, §335)');
+{
+  const good = ev.verifyRepo(build(), root1);
+  const t = ev.signedTargetSums(good);
+  check(t && t.listed === 2 && t.skipped === 0 && t.text === `${'c'.repeat(64)}  windows/install.ps1\n${'a'.repeat(64)}  windows/rem0te-agent.exe\n`,
+    'a verified repository: one "<sha256>  <target>" line per target, sorted by name, the format sha256sum -c reads', JSON.stringify(t));
+  check(ev.signedTargetSums(ev.verifyRepo(build({ targets: signDoc(targetsSigned, EVIL) }), root1)) === null, 'an unverified repository: no list at all, never a partial one');
+  check(ev.signedTargetSums(null) === null && ev.signedTargetSums({ verified: true }) === null, 'nothing read: null');
+  const odd = ev.signedTargetSums({ verified: true, targets: [{ name: '../etc/passwd', sha256: 'a'.repeat(64) }, { name: 'a/../b', sha256: 'a'.repeat(64) }, { name: 'x y', sha256: 'a'.repeat(64) }, { name: 'linux/amd64/rem0te-linux-worker', sha256: null }, { name: 'posix/rustdesk.txt', sha256: 'd'.repeat(64) }] });
+  check(odd.listed === 1 && odd.skipped === 4 && odd.text === `${'d'.repeat(64)}  posix/rustdesk.txt\n`, 'a name outside the target charset (traversal, a space) or a target with no SHA-256 is left out and counted', JSON.stringify(odd));
+  const evSrc = readFileSync(path.join(ROOT, 'scripts', 'release-evidence.mjs'), 'utf8');
+  check(/files\['signed-targets\.sha256'\] = tsums\.text/.test(evSrc) && /const sums = \[\.\.\.Object\.keys\(files\)/.test(evSrc), 'the bundle writes signed-targets.sha256 and its own SHA256SUMS covers it');
+}
+
 console.log('release-evidence: migrations, lockfiles, SBOM');
 const cls = (sql) => ev.classifyMigration(sql).kind;
 check(cls('CREATE TABLE "A" ("id" TEXT NOT NULL); CREATE UNIQUE INDEX "A_x" ON "A"("id"); ALTER TABLE "A" ADD CONSTRAINT "c" CHECK ("id" <> \'\');') === 'additive', 'a new table with its own constraints: additive');

@@ -25511,6 +25511,88 @@ function literalDispatch(source, paths) {
   console.log('\n§331 Installation health: owner or Platform Admin only, host details Platform Admin only, unknown never pass, masked, exceptions expire, audited, never sent (0.319)');
 }
 
+// §334 (0.320, sec.session-authz-timing): authorization changed during a
+// session. A console session is authorized from the database on every
+// request (the JWT names the person, not their rights); a narrowing of the
+// launch policy re-checks live Managed Secure Access sessions before it is
+// answered (the listener is awaited); both are measured, with timing, by
+// e2e suites run-e2e.sh runs. The trust page says what is NOT ended.
+{
+  const jwt = read('apps/api/src/auth/strategies/jwt.strategy.ts');
+  const sn = read('apps/api/src/security-controls/session-narrowing.ts');
+  const ms = read('apps/api/src/msa/msa-sessions.service.ts');
+  const t = read('apps/api/scripts/e2e-session-authz-timing.mjs');
+  const n = read('apps/api/scripts/e2e-msa-policy-narrowing.mjs');
+  const run = read('scripts/run-e2e.sh');
+  const page = read('docs/remote-access-trust.md');
+  check('§334: every request reads the person\'s status, Platform Admin flag and revocation point from the database (no rights cached in the token)',
+    /const user = await this\.prisma\.user\.findUnique\(\{[\s\S]{0,120}select: \{ id: true, status: true, isPlatformAdmin: true, sessionsValidAfter: true \}/.test(jwt)
+      && /if \(isRevoked\(payload\.iat, user\.sessionsValidAfter\)\)/.test(jwt), 'auth/strategies/jwt.strategy.ts');
+  check('§334: a narrowing awaits every listener, and Managed Secure Access listens with recheckLiveTerms',
+    /for \(const l of this\.listeners\) \{\s*try \{\s*await l\.fn\(e\);/.test(sn) && /this\.narrowing\?\.on\('msa', \(e\) => this\.recheckLiveTerms\(e\)\);/.test(ms), 'session-narrowing.ts / msa-sessions.service.ts');
+  check('§334: e2e-session-authz-timing drives four changes through their routes, fails if a probe started after the answer was allowed, refuses a non-scratch database and production ports, and run-e2e.sh runs it',
+    ['assignment_revoked', 'capabilities_narrowed', 'platform_admin_removed', 'user_suspended'].every((c) => t.includes(`race('${c}'`))
+      && t.includes("check(t.allowedStartedAfterAnswer === 0, `${label}: no probe that started after the change was answered was allowed`")
+      && /if \(!\/scratch\|test\/\.test\(dbName\)\)/.test(t) && /\[3000, 3001, 3201, 3202, 4000, 4001, 443\]\.includes\(PORT\)/.test(t)
+      && /SESSION_AUTHZ_API_PORT \?\? 4994/.test(t) && / session-authz-timing( |;)/.test(run), 'e2e-session-authz-timing.mjs / run-e2e.sh');
+  check('§334: e2e-msa-policy-narrowing records timing and checks every exceeding grant is revoked by the time the narrowing is answered (sweep paths excepted)',
+    /if \(!wait\) \{\s*check\(atAnswer\.every\(\(x\) => x\?\.state === 'revoked'\)/.test(n) && /revokedBeforeAnswer: !!row\.revokedAt && row\.revokedAt\.getTime\(\) <= answeredAt/.test(n), 'e2e-msa-policy-narrowing.mjs');
+  check('§334: the trust page says a Legacy session is not ended, consent binds preset technicians only, the terminal is not ended on access loss, and MSA is off by default',
+    page.includes('| Legacy RustDesk session | **Nothing ends it.**') && page.includes('**Only for preset technicians**')
+      && page.includes('**The shell or transfer itself is not ended by the loss**') && page.includes('`MSA_GRANTS=on`, which is off by default')
+      && read('docs/security-invariants.md').includes('§334 (0.320)'), 'docs/remote-access-trust.md / docs/security-invariants.md');
+  console.log('\n§334 Authorization changed mid-session: per-request console checks, awaited MSA re-checks, timed (0.320)');
+}
+
+// §335 (0.320, rel.release-assets-evidence): release assets. The one real
+// run (v0.191.2) failed to attach SHA256SUMS: gh outside the checkout had no
+// repository. GH_REPO is set; the tagged source is attached with provenance
+// and an SBOM attestation; SHA256SUMS is attested; a manual run signs only
+// from main. release-evidence.mjs writes signed-targets.sha256 only from a
+// repository it verified.
+{
+  const ra = read('.github/workflows/release-assets.yml');
+  const ev = read('scripts/release-evidence.mjs');
+  check('§335: release-assets.yml names the repository for gh, signs only on a published release or a manual run from main, and never on pull requests',
+    /\n      GH_REPO: \$\{\{ github\.repository \}\}\n/.test(ra) && /\n    if: github\.event_name == 'release' \|\| github\.ref == 'refs\/heads\/main'\n/.test(ra)
+      && !/pull_request/.test(ra) && (ra.match(/id-token: write/g) ?? []).length === 1 && (ra.match(/contents: write/g) ?? []).length === 1, 'release-assets.yml');
+  check('§335: the tagged source is archived from the tag and attested (provenance and SBOM), SHA256SUMS must list both made assets and is attested before it is attached',
+    /git archive --format=tar\.gz --prefix="rem0te-\$TAG\/" --output="\$RUNNER_TEMP\/assets\/rem0te-\$TAG-source\.tar\.gz" "refs\/tags\/\$TAG"/.test(ra)
+      && /attest-build-provenance@[0-9a-f]{40} # v[\d.]+\n        with:\n          subject-path: \$\{\{ runner\.temp \}\}\/assets\/rem0te-\*-source\.tar\.gz/.test(ra)
+      && /attest-sbom@[0-9a-f]{40} # v[\d.]+\n        with:\n          subject-path: \$\{\{ runner\.temp \}\}\/assets\/rem0te-\*-source\.tar\.gz\n          sbom-path:/.test(ra)
+      && /grep -q "  rem0te-\$TAG\.cdx\.json\$" "\$RUNNER_TEMP\/SHA256SUMS" && grep -q "  rem0te-\$TAG-source\.tar\.gz\$" "\$RUNNER_TEMP\/SHA256SUMS"/.test(ra)
+      && ra.indexOf('subject-path: ${{ runner.temp }}/SHA256SUMS') > 0 && ra.indexOf('subject-path: ${{ runner.temp }}/SHA256SUMS') < ra.indexOf('gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS"'),
+    'release-assets.yml');
+  check('§335: release-evidence.mjs lists signed targets only from a verified repository, in sha256sum form, refusing names outside the target charset, and CI tests it',
+    /export function signedTargetSums\(v\) \{\s*if \(!v\?\.verified \|\| !Array\.isArray\(v\.targets\)\) return null;/.test(ev)
+      && /const tsums = signedTargetSums\(signed\);\s*if \(tsums\?\.text\) files\['signed-targets\.sha256'\] = tsums\.text;/.test(ev)
+      && read('apps/api/scripts/unit-release-channel.mjs').includes('an unverified repository: no list at all, never a partial one')
+      && /run: node apps\/api\/scripts\/unit-release-channel\.mjs/.test(read('.github/workflows/ci.yml')), 'release-evidence.mjs / unit-release-channel.mjs / ci.yml');
+  check('§335: the verification page says SHA256SUMS was never attached before 0.320, names the failed run, and has no OS code signing claim',
+    read('docs/release-verification.md').includes('**Never attached so far.**') && read('docs/release-verification.md').includes('actions/runs/48832114626')
+      && read('docs/release-verification.md').includes('No Windows Authenticode signature and no Apple notarization exist for any binary.') && read('docs/security-invariants.md').includes('§335 (0.320)'),
+    'docs/release-verification.md / docs/security-invariants.md');
+  console.log('\n§335 Release assets: source archive, attested SHA256SUMS, signed-target checksums from a verified repository (0.320)');
+}
+
+// §336 (0.320, rel.msz-source-evidence): the source-evidence workflow runs on
+// pull requests without credentials and attests only on a push to main, after
+// checking the evidence is bound to the pushed commit.
+{
+  const mz = read('.github/workflows/msz-source-evidence.yml');
+  const jobs = mz.split(/\n  (?=[a-z-]+:\n)/);
+  const evJob = jobs.find((b) => b.startsWith('source-evidence:')) ?? '';
+  const atJob = jobs.find((b) => b.startsWith('attest-source:')) ?? '';
+  check('§336: top-level read-only; the evidence job has no permissions of its own and checks out without credentials; its artifact is kept 30 days',
+    /\npermissions:\n  contents: read\njobs:/.test(mz) && !/\n    permissions:/.test(evJob) && /persist-credentials: false/.test(evJob) && /retention-days: 30/.test(evJob), 'msz-source-evidence.yml source-evidence');
+  check('§336: only attest-source may sign, only on a push to main, after the checksums and the commit match the pushed SHA',
+    /\n    if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\n/.test(atJob) && /id-token: write/.test(atJob) && /attestations: write/.test(atJob)
+      && (mz.match(/id-token: write/g) ?? []).length === 1 && /sha256sum -c SHA256SUMS\s*\n\s*test "\$\(cat commit\.txt\)" = "\$GITHUB_SHA"/.test(atJob)
+      && /actions\/attest@[0-9a-f]{40}/.test(atJob) && read('docs/security-invariants.md').includes('§336 (0.320)') && read('docs/release-verification.md').includes('**expires after 30 days**'),
+    'msz-source-evidence.yml attest-source');
+  console.log('\n§336 Source evidence: no credentials on pull requests, attestation only on main, bound to the commit (0.320)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

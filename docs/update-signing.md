@@ -782,5 +782,6 @@ never restored from a portal backup.
 ## See also
 
 - [updates.md](updates.md): staged rollouts and the RustDesk pin
+- [agent-trust.md](https://github.com/agit8or1/rem0te/blob/main/docs/agent-trust.md): enrolment, identity, revocation and updates per component, and a compromised server
 - [architecture.md](architecture.md)
 - [troubleshooting.md](troubleshooting.md)

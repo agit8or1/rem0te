@@ -132,6 +132,9 @@ page and search across all of it (press <kbd>/</kbd>).
   and the roadmap. The same controls, with effective state, are in Security → Security features.
 - **[update-signing.md](update-signing.md)** — the offline-signed update chain (0.24): what a compromised portal can
   and cannot do, key ceremony, shipping a release, signed-only containment, migrating legacy agents, rotation, recovery.
+- Evaluator pages (on GitHub, 0.320): [remote-access-trust.md](https://github.com/agit8or1/rem0te/blob/main/docs/remote-access-trust.md) (attended and
+  unattended access, mid-session changes, what each server sees), [agent-trust.md](https://github.com/agit8or1/rem0te/blob/main/docs/agent-trust.md),
+  [release-verification.md](https://github.com/agit8or1/rem0te/blob/main/docs/release-verification.md).
 - **[approved-actions.md](approved-actions.md)** — the first approved action (0.26): starting the Print Spooler once,
   approved by passkey on a separate approval signer and verified by the agent; setup, the roster ceremony, results,
   reconciliation, and what is and is not proven. Also the maintenance actions (0.32), direct mode for a single

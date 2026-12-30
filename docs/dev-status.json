@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.319.0",
+  "version": "0.320.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 775,
+    "items": 781,
     "development": 87,
     "testing": 46,
     "readiness": 6
   },
-  "tracked": 864,
-  "futureItems": 89,
-  "grades": 796,
+  "tracked": 872,
+  "futureItems": 91,
+  "grades": 802,
   "levels": {
     "implementation": {
-      "complete": 677,
+      "complete": 681,
       "substantial": 24,
       "partial": 10,
       "early": 2,
-      "not_started": 83
+      "not_started": 85
     },
     "testing": {
       "validated": 67,
-      "automated": 616,
-      "none": 113
+      "automated": 620,
+      "none": 115
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 729
+      "none": 735
     }
   },
   "builtUntested": [
@@ -666,7 +666,11 @@
     "sec.trust-contract",
     "sec.outbound-inventory",
     "sec.transparency-docs",
-    "sec.installation-health"
+    "sec.installation-health",
+    "sec.session-authz-timing",
+    "rel.release-assets-evidence",
+    "rel.msz-source-evidence",
+    "docs.trust-pages-s3"
   ],
   "incomplete": [
     "dm.agent-update (linux)",
@@ -787,7 +791,9 @@
     "sec.trust-refresh",
     "rel.public-release-evidence-gap",
     "sec.host-acceptance-owner-expiry",
-    "sec.installation-backup-evidence"
+    "sec.installation-backup-evidence",
+    "sec.remote-ops-end-on-access-loss",
+    "agent.signed-pause-remote"
   ],
   "future": [
     {
@@ -1173,6 +1179,14 @@
     {
       "id": "sec.public-commitments",
       "reason": "Business commitments need the owner's approved wording; 0.318 records the technical basis and the open decisions in docs/security-transparency.md."
+    },
+    {
+      "id": "rel.os-code-signing",
+      "reason": "Needs certificates and an owner decision on where signing keys live; download integrity is already covered by TUF signatures and SHA-256 pins."
+    },
+    {
+      "id": "rel.signed-agent-provenance",
+      "reason": "The agents are built and signed on the release host by design (§56: no CI job builds or signs them); an attestation would need CI builds or a host-side attestation scheme, an owner decision."
     }
   ],
   "platforms": [
@@ -1253,8 +1267,8 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 248,
-      "development": 88,
+      "items": 252,
+      "development": 87,
       "testing": 45,
       "readiness": 5
     },
@@ -1285,8 +1299,8 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 66,
-      "development": 85,
+      "items": 68,
+      "development": 86,
       "testing": 39,
       "readiness": 1
     }
@@ -7936,6 +7950,64 @@
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "sec.session-authz-timing",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rel.release-assets-evidence",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rel.msz-source-evidence",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "docs.trust-pages-s3",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.remote-ops-end-on-access-loss",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "agent.signed-pause-remote",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rel.os-code-signing",
+      "area": "releases",
+      "scope": "future"
+    },
+    {
+      "id": "rel.signed-agent-provenance",
+      "area": "releases",
+      "scope": "future"
     }
   ]
 }

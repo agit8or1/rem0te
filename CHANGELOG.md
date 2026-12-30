@@ -5,6 +5,65 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.320.0] — 2026-12-29 · *Plinthe*
+
+The owner's security transparency task of 2026-12-29, batch S3: sessions and
+authorization, agent trust, and release evidence. Unreleased; production runs
+v0.233.8.
+
+**Release assets: `SHA256SUMS` had never been attached.** `release-assets.yml`
+has run once, for v0.191.2 on 2026-12-11. It attached the SBOM and both of its
+attestations, which `gh attestation verify` confirms as of 2026-12-29. Then it
+failed on `gh release download`. That command ran in a download directory
+outside the checkout, so `gh` had no repository to work with and stopped with
+"not a git repository". No release has ever had the `SHA256SUMS` the workflow
+promised. Since the workflow failed, this was not a silent loss, but the
+release still went out without the file. Fixes and additions (§335):
+
+- The fix: `GH_REPO` is now set.
+- `rem0te-<tag>-source.tar.gz` is attached. It is a `git archive` of the tag,
+  with a provenance attestation and an SBOM attestation.
+- `SHA256SUMS` must list both assets the workflow made, or it is not
+  attached. It is attested before it is attached. The attestation records
+  the digests the workflow saw. It does not claim the workflow built those
+  files.
+- A manual run signs only when it was dispatched from `main`.
+- `scripts/release-evidence.mjs` writes `signed-targets.sha256`, but only
+  from a signed repository it verified against the pinned root. The file
+  lets anyone check an agent, worker or installer downloaded from a portal
+  with `sha256sum -c`.
+
+**The source-evidence workflow is now checked (§336).** Its evidence job runs
+on pull requests and has no write permission. Its signing job runs only on a
+push to `main`, after checking that the evidence belongs to the pushed
+commit. Run 52568344583 was verified on 2026-12-29: its provenance and its
+CycloneDX SBOM attestation both pass, and `gh attestation verify` refuses a
+different file.
+
+**Authorization changed mid-session, measured (§334).** A new suite,
+`e2e-session-authz-timing.mjs`, sends a signed-in session's requests back to
+back while a second person takes its access away through the console. It
+covers four changes: a technician assignment revoked, capabilities narrowed,
+Platform Admin removed, and the account suspended. The test fails if any
+request that started after the change was answered was still allowed.
+`e2e-msa-policy-narrowing.mjs` now also records timing. It checks that every
+live managed session exceeding the narrowed policy is revoked before the
+narrowing is answered. Measured on 2026-12-29, on a loopback test API with a scratch database. No request that started after a change was answered was allowed, and the first refusal came 9–22 ms after the answer. In the managed-session suite, all 11 grants under 7 triggers were already revoked when the answer arrived. A temporary grant that lapses is the exception: the sweep caught it 41 s later. What this does not cover: a Legacy RustDesk session is not ended by any of these changes, and neither is a running terminal or file transfer (`sec.remote-ops-end-on-access-loss`).
+
+**Evaluator pages.** `docs/remote-access-trust.md`, `docs/agent-trust.md` and
+`docs/release-verification.md` are new. They are kept out of the in-app
+bundle and linked by GitHub URL. They state, from source, things the older
+pages did not:
+
+- A Legacy RustDesk session is not ended by the server, and the person at the
+  computer is not asked.
+- `attendedConsent` binds preset technicians only.
+- The terminal and file transfer show nothing on the device's screen, and
+  pass through the server's database in plain form while in transit.
+- No binary has an OS code signature.
+
+Roadmap: `sec.session-authz-timing` (new, complete), `rel.release-assets-evidence` (new, complete), `rel.msz-source-evidence` (new, complete), `docs.trust-pages-s3` (new, complete), `sec.remote-ops-end-on-access-loss` (new, planned), `agent.signed-pause-remote` (new, planned), `rel.os-code-signing` (new, future), `rel.signed-agent-provenance` (new, future), `sec.sbom-release` (note: the first run's failure)
+
 ## [0.319.0] — 2026-12-29 · *Plumb*
 
 UNRELEASED (on the cs-r24 stack; production runs v0.233.8). Batch S2 of the
