@@ -5,6 +5,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.7] — 2026-12-30 · *Bastion*
+
+A follow-up to 0.325.2's API-key fix. No change to the API itself. No
+migration.
+
+`unit-auth-session-mfa.mjs` (CI) runs `ApiKeysService.resolveBearer`
+against an in-memory database double. That double's key row had no platform
+container, so after 0.325.2 every key looked disabled. Three of its cases
+failed: a valid key, the record of its use, and a Platform Admin's key.
+CI's check job would have failed on 0.325.2.
+
+The double now carries the container, and the suite gains a case for a key
+in a disabled container. Nothing was weakened: the old cases still expect
+what they did.
+
+Tests: `unit-auth-session-mfa.mjs` (96 passed, 0 failed).
+
+Roadmap: `sec.apikey-live-standing` (note updated, still complete)
+
 ## [0.325.6] — 2026-12-30 · *Bastion*
 
 An authorization regression library, from the owner's defensive-coding

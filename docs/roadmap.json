@@ -12651,9 +12651,11 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Built in 0.325.2 (§349, the owner's defensive-coding directive of 2026-12-30, its §17). resolveBearer reads the key, its business, its platform container and its creator from the database on every request (no cache) and refuses a revoked or expired key, an inactive or archived business, a disabled container (the missing check, fixed here) and a creator no longer active or an owner. Evidence: unit-defensive-contracts.mjs §349 (CI, database double) and check-security-invariants.mjs §349; e2e-authz-matrix.mjs (0.325.6) proves each refusal through the API. Readiness none: not deployed.",
+      "note": "Built in 0.325.2 (§349, the owner's defensive-coding directive of 2026-12-30, its §17). resolveBearer reads the key, its business, its platform container and its creator from the database on every request (no cache) and refuses a revoked or expired key, an inactive or archived business, a disabled container (the missing check, fixed here) and a creator no longer active or an owner. Evidence: unit-defensive-contracts.mjs §349 (CI, database double) and check-security-invariants.mjs §349; e2e-authz-matrix.mjs (0.325.6) proves each refusal through the API; 0.325.7 gave unit-auth-session-mfa.mjs's database double its platform container and a disabled-container case. Readiness none: not deployed.",
       "tests": [
         "apps/api/scripts/unit-defensive-contracts.mjs",
+        "apps/api/scripts/unit-auth-session-mfa.mjs",
+        "apps/api/scripts/e2e-authz-matrix.mjs",
         "scripts/check-security-invariants.mjs"
       ]
     },
