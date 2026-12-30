@@ -1003,6 +1003,359 @@ export const SecuritySnapshotResponse = z.object({
 }).strict();
 export type SecuritySnapshotResponse = z.infer<typeof SecuritySnapshotResponse>;
 
+// ── PROPOSED, P24–P33 (0.278.1): NOT AGREED BY CLIENTST0R ────────────────────
+//
+// INTEGRATION_COORDINATION.md §12F–§12O, the ClientSt0r 19-feature programme
+// (owner directive 2026-12-24). Shapes only: NOTHING below is built, sent,
+// served or advertised by rem0te. They are generated to
+// docs/contracts/ticket-rmm-v1/proposed/ for ClientSt0r to review, are not in
+// CONTRACT_SCHEMAS and do not move CONTRACT_REVISION. When rem0te builds one,
+// it sits behind P19's double opt-in (CLIENTST0R_PROPOSED_FEATURES and the
+// peer's signed capabilities) until both sides record agreement in §9 and it
+// gets a revision number. Ids and closed values first; free text only through
+// redactForPeer; never a name, hostname, address, user, RustDesk id, price,
+// eligibility verdict or credential. P30 (Path A public API) and P31 (ticket
+// suppression across channels) carry no ticket-rmm-v1 message and have no
+// schema here.
+
+const Count = z.number().int().min(0).max(10_000_000);
+const PROPOSED_PLATFORMS = ['windows', 'macos', 'linux', 'other'] as const;
+/** rem0te's DeviceClass (prisma), lower-cased. */
+const PROPOSED_DEVICE_CLASSES = ['unknown', 'workstation', 'server', 'domain_controller', 'hypervisor', 'backup_server', 'rmm_host'] as const;
+const INVENTORY_STATES = ['active', 'offline', 'stale', 'retired', 'pending'] as const;
+const RETIRED_REASONS = ['archived', 'decommissioned', 'replaced', 'agent_removed'] as const;
+const BILLING_EXCLUSIONS = ['none', 'lab', 'spare', 'customer_owned_unmanaged', 'other'] as const;
+const Sha256Hex = z.string().regex(/^[a-f0-9]{64}$/);
+
+/**
+ * P29 (`device_identity_v1`): identifiers read ON THE DEVICE by rem0te's
+ * agent (dsregcmd, the enrolment registry, SMBIOS) — never from Graph or
+ * Intune. Carried in P24 members and in the P10 summary (below) only when
+ * device_identity_v1 is active too.
+ */
+export const DeviceIdentity = z.object({
+  serial: z.string().max(128).nullable(),
+  serial_quality: z.enum(['ok', 'placeholder', 'missing']),
+  manufacturer: Text(128).nullable(),
+  model: Text(128).nullable(),
+  /** sha256 of the cleaned SMBIOS UUID; the raw value never leaves. */
+  hardware_hash: Sha256Hex.nullable(),
+  entra_device_id: z.string().uuid().nullable(),
+  entra_join: z.enum(['azure_ad', 'hybrid', 'workplace', 'none', 'unknown']),
+  mdm_enrolment: z.enum(['enrolled', 'not_enrolled', 'unknown']),
+  mdm_enrolment_id: z.string().max(128).regex(/^[A-Za-z0-9-]+$/).nullable(),
+  observed_at: IsoDate.nullable(),
+}).strict();
+
+/** P29: re-enrolment and replacement links, rem0te ids only. */
+export const DeviceLineage = z.object({
+  replaces: EndpointId.nullable(),
+  replaced_by: EndpointId.nullable(),
+}).strict();
+
+// P24 (`inventory_snapshots_v1`) — signed managed-device inventory snapshots.
+
+/** One row of a snapshot's counts: inventory state × device class × platform. */
+const InventoryCount = z.object({
+  inventory_state: z.enum(INVENTORY_STATES),
+  device_class: z.enum(PROPOSED_DEVICE_CLASSES),
+  platform: z.enum(PROPOSED_PLATFORMS),
+  excluded: z.boolean(),
+  count: Count,
+}).strict();
+
+/** A snapshot without its members: what the list and the event carry. */
+export const InventorySnapshotSummary = z.object({
+  snapshot_id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
+  taken_at: IsoDate,
+  trigger: z.enum(['daily', 'on_request']),
+  /** Names rem0te's state rules; a new rule set is a new version, never a silent change. */
+  rule_version: z.string().min(1).max(32).regex(/^[a-z0-9.-]+$/),
+  /** The stale threshold the rules used, stated in the snapshot. */
+  stale_after_days: z.number().int().min(1).max(365),
+  member_count: Count,
+  counts: z.array(InventoryCount).max(1000),
+  /** sha256 of the canonical JSON of the member list, ordered by rem0te_endpoint_id. */
+  digest: Sha256Hex,
+}).strict();
+
+/** One device in a snapshot: facts only, never a verdict on billing. */
+export const InventorySnapshotMember = z.object({
+  rem0te_endpoint_id: EndpointId,
+  site_id: z.string().max(64).nullable(),
+  platform: z.enum(PROPOSED_PLATFORMS),
+  os: z.object({ caption: Text(128).nullable(), build: z.string().max(32).nullable() }).strict(),
+  device_class: z.enum(PROPOSED_DEVICE_CLASSES),
+  agent: z.object({ type: z.enum(['signed', 'standard', 'none']), version: z.string().max(32).nullable() }).strict(),
+  enrolment: z.enum(['active', 'pending', 'retired']),
+  connectivity: z.enum(['online', 'agent_silent', 'offline']),
+  inventory_state: z.enum(INVENTORY_STATES),
+  last_check_in_at: IsoDate.nullable(),
+  retired_at: IsoDate.nullable(),
+  retired_reason: z.enum(RETIRED_REASONS).nullable(),
+  replaced_by: EndpointId.nullable(),
+  replaces: EndpointId.nullable(),
+  exclusion: z.enum(BILLING_EXCLUSIONS),
+  serial_present: z.boolean(),
+  /** P29, only when device_identity_v1 is active as well. */
+  identity: DeviceIdentity.optional(),
+}).strict();
+
+/** GET /api/integration/v1/inventory/snapshots?organization_id=&after= — delegated `inventory:read`; response signed rem0te-http-resp-v1. */
+export const InventorySnapshotList = z.object({
+  contract: z.literal(CONTRACT),
+  organization_id: ExtId,
+  snapshots: z.array(InventorySnapshotSummary).max(100),
+  next_after: z.string().max(64).nullable(),
+}).strict();
+export type InventorySnapshotList = z.infer<typeof InventorySnapshotList>;
+
+/** GET /api/integration/v1/inventory/snapshots/{snapshot_id}?organization_id=&cursor= — members, 500 per page, ordered by id. */
+export const InventorySnapshotPage = z.object({
+  contract: z.literal(CONTRACT),
+  organization_id: ExtId,
+  snapshot: InventorySnapshotSummary,
+  members: z.array(InventorySnapshotMember).max(500),
+  next_cursor: EndpointId.nullable(),
+}).strict();
+export type InventorySnapshotPage = z.infer<typeof InventorySnapshotPage>;
+
+/** Signed under `rem0te-inventory-event-v1\n`, its own sequence per (peer, organization), gap fill GET …/inventory/events?after=. */
+export const InventorySnapshotEvent = z.object({
+  contract: z.literal(CONTRACT),
+  event_id: z.string().uuid(),
+  sequence: z.number().int().min(1),
+  type: z.literal('inventory.snapshot_taken'),
+  occurred_at: IsoDate,
+  peer_id: ExtId,
+  organization_id: ExtId,
+  snapshot: InventorySnapshotSummary,
+}).strict();
+export type InventorySnapshotEvent = z.infer<typeof InventorySnapshotEvent>;
+
+export const SignedInventorySnapshotEvent = z.object({ inventory_event: InventorySnapshotEvent, signature: Sig }).strict();
+
+// P25 (`actions_r8_v1`) — answers ClientSt0r's R8.
+
+/** One proposable action as `/capabilities.action_schemas` would list it (only to a peer declaring actions_r8_v1). */
+export const ActionSchemaEntry = z.object({
+  id: z.string().min(3).max(64).regex(/^[a-z0-9.]+$/),
+  version: z.number().int().min(1).max(9999),
+  /** A JSON Schema (draft 2020-12) of the action's parameters: closed, every string bounded or enumerated. */
+  params_schema: z.record(z.string(), z.unknown()),
+  platforms: z.array(z.enum(PROPOSED_PLATFORMS)).min(1).max(4),
+  /** The oldest agent version that runs it. */
+  min_agent: z.string().max(32),
+  risk: z.enum(['low', 'high']),
+  approvals: z.number().int().min(1).max(5),
+  rollback: z.enum(['none', 'automatic', 'manual']),
+  /** Whether repeating it after success is harmless; rem0te still runs an identical request once. */
+  repeat_safe: z.boolean(),
+}).strict();
+
+export const ActionSchemas = z.object({
+  contract: z.literal(CONTRACT),
+  action_schemas: z.array(ActionSchemaEntry).max(64),
+}).strict();
+export type ActionSchemas = z.infer<typeof ActionSchemas>;
+
+/** The revision 3 request plus an optional `alert_id`: the alert this proposal remediates. */
+export const ActionProposalRequestR8 = ActionProposalRequest.extend({
+  alert_id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).nullable().default(null),
+}).strict();
+export type ActionProposalRequestR8 = z.infer<typeof ActionProposalRequestR8>;
+
+/**
+ * Recovery verification from rem0te's own monitoring after the action ends.
+ * `succeeded` without `verified` is never "fixed".
+ */
+export const ActionVerification = z.object({
+  state: z.enum(['verified', 'unresolved', 'unavailable']),
+  alert_id: z.string().max(64).nullable(),
+  observed_at: IsoDate.nullable(),
+}).strict();
+
+/** The revision 3 proposal view plus `scheduled_for` and `verification` (both null until known). */
+export const ActionProposalR8 = ActionProposal.extend({
+  alert_id: z.string().max(64).nullable(),
+  scheduled_for: IsoDate.nullable(),
+  verification: ActionVerification.nullable(),
+}).strict();
+export type ActionProposalR8 = z.infer<typeof ActionProposalR8>;
+
+/**
+ * POST /api/integration/v1/patch-deployments — `windows.update.install@1`
+ * leaves `features.actions` (it is a deployment, never one computer, §15);
+ * this proposal becomes a patch deployment awaiting rem0te's approvals.
+ */
+export const PatchDeploymentProposalRequest = z.object({
+  contract: z.literal(CONTRACT),
+  idempotency_key: z.string().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/),
+  organization_id: ExtId,
+  technician_id: ExtId,
+  rem0te_endpoint_ids: z.array(EndpointId).min(1).max(50),
+  kbs: z.array(Kb).min(1).max(20),
+  reason: z.string().min(3).max(500),
+  origin: z.enum(['ai_suggestion', 'technician']),
+  ticket_ref: z.string().min(1).max(200).regex(/^[A-Za-z0-9._:#/-]+$/).nullable().default(null),
+  alert_id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).nullable().default(null),
+}).strict();
+export type PatchDeploymentProposalRequest = z.infer<typeof PatchDeploymentProposalRequest>;
+
+// P26 (revision 5, extends P13; answers R12 and CR-3) — alert evidence.
+
+export const ALERT_KINDS_R5 = [
+  'OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'SITE_OUTAGE',
+  'AGENT_SILENT', 'DRIVE_FREE', 'UPTIME_LONG', 'UPDATES_MISSING', 'UPDATE_FAILED', 'WARRANTY_EXPIRING',
+  'BACKUP_STALE', 'BACKUP_FAILED', 'DISK_FORECAST', 'NETWORK_MONITOR', 'SECURITY_POLICY_DRIFT',
+] as const;
+
+/** The revision 3 alert with P26's kinds and fields; sent only to a peer declaring revision 5, on its own sequence. */
+export const AlertR5 = Alert.extend({
+  kind: z.enum(ALERT_KINDS_R5),
+  evidence: z.object({
+    metric: z.string().max(64).regex(/^[a-z0-9_.]+$/),
+    value: z.number().nullable(),
+    threshold: z.number().nullable(),
+    unit: z.enum(['percent', 'bytes', 'gigabytes', 'days', 'hours', 'minutes', 'count', 'ms', 'state']),
+    /** e.g. a volume `C:` or an allowlisted service name from the monitor's own configuration. Display as text. */
+    subject: Text(128).nullable(),
+  }).strict().nullable(),
+  observed_at: IsoDate,
+  freshness: z.enum(['fresh', 'stale']),
+  recovery: z.object({ observed_at: IsoDate, value: z.number().nullable(), by: z.enum(['monitor', 'person']) }).strict().nullable(),
+  maintenance: z.object({ held: z.boolean(), until: IsoDate.nullable() }).strict(),
+}).strict();
+
+export const AlertEventR5 = AlertEvent.extend({ alert: AlertR5 }).strict();
+export type AlertEventR5 = z.infer<typeof AlertEventR5>;
+
+// P27 (`ticket_state_v1`, answers R9) — ticket state back to rem0te, a view only.
+
+/** POST /api/integration/v1/alerts/{alert_id}/ticket with an optional state; a newer `state_at` wins. Never acknowledges, resolves or suppresses. */
+export const AlertTicketLinkR9 = AlertTicketLink.extend({
+  ticket_state: z.enum(['open', 'acknowledged', 'resolved', 'closed']).optional(),
+  state_at: IsoDate.optional(),
+}).strict().refine((b) => (b.ticket_state === undefined) === (b.state_at === undefined), 'ticket_state and state_at go together');
+
+// P28 (`proposal_events_v1`, answers R7) — action-proposal status as signed events.
+
+export const PROPOSAL_EVENT_TYPES = [
+  'proposal.awaiting_approval', 'proposal.approved', 'proposal.scheduled', 'proposal.dispatched', 'proposal.succeeded',
+  'proposal.failed', 'proposal.rejected', 'proposal.canceled', 'proposal.expired', 'proposal.not_executed',
+  'proposal.unknown', 'proposal.verified', 'proposal.unresolved',
+] as const;
+
+/** Signed `rem0te-event-v1`, sequence per proposal from 1; gap fill GET /action-proposals/{job_id}/events?after=. Polling keeps working. */
+export const ProposalEvent = z.object({
+  contract: z.literal(CONTRACT),
+  event_id: z.string().uuid(),
+  sequence: z.number().int().min(1),
+  type: z.enum(PROPOSAL_EVENT_TYPES),
+  occurred_at: IsoDate,
+  peer_id: ExtId,
+  organization_id: ExtId,
+  job_id: z.string().regex(/^[a-f0-9]{32}$/),
+  proposal: ActionProposalR8,
+}).strict();
+export type ProposalEvent = z.infer<typeof ProposalEvent>;
+
+export const SignedProposalEvent = z.object({ proposal_event: ProposalEvent, signature: Sig }).strict();
+
+// P29 + P33 — the P10 computer summary with the proposed groups. Each group is
+// present only when its feature is active (identity, lineage: device_identity_v1;
+// hardware, warranty, backup, protection: summary_assets_v1).
+
+export const ComputerSummaryProposed = ComputerSummary.extend({
+  identity: DeviceIdentity.optional(),
+  lineage: DeviceLineage.optional(),
+  hardware: z.object({
+    manufacturer: Text(128).nullable(),
+    model: Text(128).nullable(),
+    cpu_model: Text(128).nullable(),
+    memory_mb: z.number().int().min(0).nullable(),
+    disks_total_bytes: z.number().int().min(0).nullable(),
+    chassis: z.string().max(64).nullable(),
+    bios_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    observed_at: IsoDate.nullable(),
+  }).strict().optional(),
+  warranty: z.object({
+    starts_at: IsoDate.nullable(),
+    ends_at: IsoDate.nullable(),
+    source: z.enum(['dell', 'lenovo', 'hp', 'hpe', 'apple', 'manual', 'none']),
+    checked_at: IsoDate.nullable(),
+  }).strict().optional(),
+  /** Only for a technician with backup view; null otherwise. Never a restore verification. */
+  backup: z.object({
+    verdict: z.enum(['never', 'ok', 'stale', 'failing', 'running', 'unknown']),
+    last_success_at: IsoDate.nullable(),
+    provider_kind: z.string().max(32).regex(/^[a-z0-9_-]+$/).nullable(),
+    observed_at: IsoDate.nullable(),
+  }).strict().nullable().optional(),
+  /** Closed values from the Security & Compliance Center's findings, as P17. */
+  protection: z.object({
+    av: z.enum(SNAPSHOT_STATUSES),
+    encryption: z.enum(SNAPSHOT_STATUSES),
+    firewall: z.enum(SNAPSHOT_STATUSES),
+    observed_at: IsoDate.nullable(),
+  }).strict().optional(),
+}).strict();
+export type ComputerSummaryProposed = z.infer<typeof ComputerSummaryProposed>;
+
+// P32 (`period_summary_v1`) — period summaries and device change history.
+
+/** A figure with where it came from and how complete it is; unknown is counted, never folded into a pass. */
+const PeriodFigure = z.object({
+  source: z.string().min(1).max(64).regex(/^[a-z0-9_.-]+$/),
+  observed_at: IsoDate.nullable(),
+  completeness_percent: z.number().int().min(0).max(100),
+  unknown: Count,
+  values: z.record(z.string().max(64).regex(/^[a-z0-9_.:-]+$/), z.number()),
+}).strict();
+
+/** GET /api/integration/v1/organizations/{organization_id}/period-summary?from=&to= — delegated `reports:read`. No price, no eligibility verdict. */
+export const PeriodSummary = z.object({
+  contract: z.literal(CONTRACT),
+  organization_id: ExtId,
+  from: IsoDate,
+  to: IsoDate,
+  generated_at: IsoDate,
+  figures: z.object({
+    device_counts: PeriodFigure,
+    availability_minutes: PeriodFigure,
+    patch_compliance: PeriodFigure,
+    security_score_bands: PeriodFigure,
+    health_score_bands: PeriodFigure,
+    encryption_coverage: PeriodFigure,
+    warranty: PeriodFigure,
+    end_of_support: PeriodFigure,
+    alerts_by_kind: PeriodFigure,
+    remote_support: PeriodFigure,
+    remediation_outcomes: PeriodFigure,
+    monitoring_coverage: PeriodFigure,
+  }).strict(),
+}).strict();
+export type PeriodSummary = z.infer<typeof PeriodSummary>;
+
+/** GET /api/integration/v1/computers/{id}/changes?organization_id=&after= — delegated `computers:read`. */
+export const ComputerChanges = z.object({
+  contract: z.literal(CONTRACT),
+  organization_id: ExtId,
+  rem0te_endpoint_id: EndpointId,
+  changes: z.array(z.object({
+    change_id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
+    category: z.enum(['hardware', 'software', 'os', 'network', 'identity', 'agent', 'warranty', 'lifecycle']),
+    change: z.enum(['added', 'removed', 'changed']),
+    /** Through redactForPeer. Device-reported: display as text. */
+    subject: Text(200),
+    before: Text(500).nullable(),
+    after: Text(500).nullable(),
+    detected_at: IsoDate,
+  }).strict()).max(500),
+  next_after: z.string().max(64).nullable(),
+}).strict();
+export type ComputerChanges = z.infer<typeof ComputerChanges>;
+
 export const PROPOSED_SCHEMAS = {
   'peer-capabilities': PeerCapabilities,
   'timeline-inference-request': TimelineInferenceRequest,
@@ -1012,4 +1365,21 @@ export const PROPOSED_SCHEMAS = {
   'ticket-create-request-response': TicketCreateRequestResponse,
   'security-snapshot-event': SecuritySnapshotEvent,
   'security-snapshot-response': SecuritySnapshotResponse,
+  // P24–P33 (0.278.1, §12F–§12O): shapes only, nothing built or sent.
+  'inventory-snapshot-list': InventorySnapshotList,
+  'inventory-snapshot-page': InventorySnapshotPage,
+  'inventory-snapshot-event': InventorySnapshotEvent,
+  'signed-inventory-snapshot-event': SignedInventorySnapshotEvent,
+  'action-schemas': ActionSchemas,
+  'action-proposal-request-r8': ActionProposalRequestR8,
+  'action-proposal-r8': ActionProposalR8,
+  'patch-deployment-proposal-request': PatchDeploymentProposalRequest,
+  'alert-r5': AlertR5,
+  'alert-event-r5': AlertEventR5,
+  'alert-ticket-link-r9': AlertTicketLinkR9,
+  'proposal-event': ProposalEvent,
+  'signed-proposal-event': SignedProposalEvent,
+  'computer-summary-proposed': ComputerSummaryProposed,
+  'period-summary': PeriodSummary,
+  'computer-changes': ComputerChanges,
 } as const;
