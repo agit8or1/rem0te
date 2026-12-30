@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.24] — 2026-12-29 · *Plinth*
+
+Import URL explicitly for the API contract test and verify the detail route independently of the collection. Update the development lock to minimatch 11.0.31 for GHSA-p9q2-3w37-w9wr.
+
+Roadmap: no item moved
+
 ## [0.305.22] — 2026-12-29 · *Plinth*
 
 Pin the existing three-hour combined test limit. Check that the browser suite still runs after an API failure and that no step can ignore errors. The workflow and both suites are unchanged.
