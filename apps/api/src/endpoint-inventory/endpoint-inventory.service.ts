@@ -11,6 +11,7 @@ import { Posture } from '../patching/posture';
 import { KB_RE, cleanCves } from '../patching/references';
 import { diffInventory, sanitizePrinters, sanitizeSoftware, type InvSnapshot } from '../monitoring/engine';
 import { sanitizeProgramSigners } from './program-signers';
+import { redactSecurityEvent } from '../event-log-collection/redact';
 import { sanitizeUserPrinters } from './user-printers';
 import { MetricsService } from '../metrics/metrics.service';
 import { SecurityFindingsService } from '../security-center/security-findings.service';
@@ -820,7 +821,8 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
         result = { collected: true };
         break;
       case 'EVENT_LOG_QUERY':
-        result = { events: this.sanitizeEvents(payload.events) };
+        // 0.321 (mon.event-log-redaction-monitor-fetch, §337): the log the command asked for decides the Security redaction.
+        result = { events: this.sanitizeEvents(payload.events, (cmd.params as { logName?: unknown } | null)?.logName) };
         break;
     }
 
@@ -852,24 +854,8 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
    * here are why a single request cannot park megabytes of log text in a JSONB
    * column, and the console renders these as text, never as markup.
    */
-  private sanitizeEvents(v: unknown) {
-    return arr(v, MAX_EVENTS)
-      .map((e) => {
-        const o = (e ?? {}) as Record<string, unknown>;
-        const timeCreated = date(o.timeCreated);
-        const level = int(o.level, 0, 5) ?? null;
-        return {
-          timeCreated: timeCreated ? timeCreated.toISOString() : null,
-          eventId: int(o.eventId, 0, 4_294_967_295) ?? null,
-          level,
-          // Named here rather than trusting the agent's label, so the table
-          // cannot be made to show "Information" over a Critical event.
-          levelName: level !== null ? (EVENT_LEVELS[level] ?? null) : null,
-          provider: str(o.provider, 128) ?? null,
-          message: str(o.message, MAX_MESSAGE_CHARS) ?? null,
-        };
-      })
-      .filter((e) => e.eventId !== null || e.message !== null);
+  private sanitizeEvents(v: unknown, logName: unknown) {
+    return sanitizeEventLogPage(v, logName);
   }
 
   /**
@@ -918,4 +904,40 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
     await this.expireStale(endpointId);
     return this.prisma.endpointCommand.findFirst({ where: { id: commandId, endpointId } });
   }
+}
+
+/**
+ * Event records of an Event logs tab fetch (EVENT_LOG_QUERY), clamped hard.
+ *
+ * These are stored in a shared database and rendered in a browser, and every
+ * field in one is attacker-influenced on a compromised machine: an event
+ * message is whatever the process that logged it wrote. The length limits
+ * here are why a single request cannot park megabytes of log text in a JSONB
+ * column, and the console renders these as text, never as markup.
+ *
+ * 0.321 (mon.event-log-redaction-monitor-fetch, §337; the owner's decision of
+ * 2026-12-29): a page of the Security log is redacted here with 0.316's
+ * table (redactSecurityEvent), before the clamp, whatever the device did; a
+ * 0.321 agent has already redacted it once. `logName` is the command's own
+ * parameter, never the device's word.
+ */
+export function sanitizeEventLogPage(v: unknown, logName: unknown) {
+  const security = logName === 'Security';
+  return arr(v, MAX_EVENTS)
+    .map((e) => {
+      const o = (e ?? {}) as Record<string, unknown>;
+      const timeCreated = date(o.timeCreated);
+      const level = int(o.level, 0, 5) ?? null;
+      return {
+        timeCreated: timeCreated ? timeCreated.toISOString() : null,
+        eventId: int(o.eventId, 0, 4_294_967_295) ?? null,
+        level,
+        // Named here rather than trusting the agent's label, so the table
+        // cannot be made to show "Information" over a Critical event.
+        levelName: level !== null ? (EVENT_LEVELS[level] ?? null) : null,
+        provider: str(o.provider, 128) ?? null,
+        message: str(security && typeof o.message === 'string' ? redactSecurityEvent(o.message) : o.message, MAX_MESSAGE_CHARS) ?? null,
+      };
+    })
+    .filter((e) => e.eventId !== null || e.message !== null);
 }

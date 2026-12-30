@@ -28,8 +28,8 @@ approvers, or direct mode.
 | **Scheduling (0.58)** | **Once:** the Run panel takes a date and time in a named zone, up to 14 days ahead, as the signed plan's `notBefore`. **Recurring:** *Run it on a schedule* makes an [automation schedule](automation.md) — every few hours, daily, weekly or monthly — that two signer approvers (not the author, not anyone who wrote the script) approve once, and under which the signer signs each run |
 | **Audit** | Every create, submit, withdraw, approval, rejection and refused review attempt, every allowlist proposal and revocation, and every run (requested, approved, dispatched, result), with the hashes |
 
-It doesn't run a script on Linux or macOS, run one outside a signed plan, or collect more than 64 KB of output per
-stream.
+It doesn't run a script on macOS, run one outside a signed plan, or collect more than 64 KB of output per stream. From
+0.309.1 a POSIX sh version runs on Linux ([How a script runs](#how-a-script-runs)).
 
 ![The script library: how a script runs, the scope filter, a script and New script](screenshots/guide/script-library.png)
 

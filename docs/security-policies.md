@@ -312,7 +312,7 @@ the Custom Classes deny switches and their lists (class GUIDs only), Defender fo
 on/off and default enforcement (its rules are not read), and the per-user policy of each signed-in account
 (counts of accounts, never a name). A Custom Classes deny-write list naming removable disks passes; Defender
 device control turned on is *Unknown* (its rules decide); a per-user denial is said in the evidence but covers
-only those accounts. CiTool's App Control policy list and third-party tools are still **not read**, and a
+only those accounts. Third-party tools are still **not read**, and a
 device one of them restricts can still read *Not set*; an agent before 0.313 is judged as before. Who manages either setting cannot be read reliably, so neither control claims an authority.
 
 **What is read** (security_baseline, `Get-Rem0tePalDeviceControl` in the agent's read-only palette):
@@ -329,8 +329,12 @@ device one of them restricts can still read *Not set*; an agent before 0.313 is 
 - **App Control for Business (WDAC):** `Win32_DeviceGuard`'s `CodeIntegrityPolicyEnforcementStatus` (kernel)
   and `UsermodeCodeIntegrityPolicyEnforcementStatus` (user mode): 0 off, 1 audit, 2 enforced. Kernel mode
   alone is not counted as an allow list, because Microsoft's own policies (such as the vulnerable driver
-  block list) enforce it. CiTool's list of policies is not read: the read-only palette runs no tool but
-  `w32tm`.
+  block list) enforce it.
+- **App Control policies (0.321, the owner's decision of 2026-12-29):** System32's `CiTool.exe -lp -json`
+  (read only; 15 seconds, 256 KB, 64 policies). Per policy only its id, base or supplemental, signed, in effect,
+  audit or enforced, and user mode; never its name. The card lists those in effect besides Windows' own. With
+  `Win32_DeviceGuard` unread, one in effect, enforced and covering user mode passes; the two disagreeing is
+  *Unknown*, and so is an unread list, never "none".
 
 **Where it shows.** A Windows device's **Security** tab has a *Device control* card: each class and right,
 `Deny_All`, the MDM value, the USB driver, each AppLocker collection, the Application Identity service and
@@ -446,7 +450,7 @@ pilotGroupId? }`), and `POST /security/policy-rollouts/:id/approve`, `/decline`,
 - **Enforcing device control** (0.243 reports it only): no policy sets removable storage on its own (0.267 adds the
   approved action a person requests), and a security policy never sets an AppLocker or App Control policy. AppLocker is applied and enforced only through
   [Application control](application-control.md) (0.269), a person's approved request; App Control (WDAC) is not
-  managed (`sec.application-control-wdac`). Reading CiTool's policy list is not built (it needs a palette change, §86);
+  managed (`sec.application-control-wdac`); CiTool's policy list is read from 0.321, never changed;
   Defender for Endpoint device control's rules are not read (`sec.device-control-sources`, 0.313 reads the rest).
 
 No policy has judged a real fleet yet, and no authority has been read on a real Windows device.

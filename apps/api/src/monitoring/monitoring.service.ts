@@ -197,7 +197,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     if (!ep) return { accepted: false, reason: 'unknown_endpoint' };
     const rules = await this.rulesFor(ep, AGENT_KINDS);
     const cfg = agentMonitorConfig(rules, {});
-    const report = sanitizeReport(raw, { services: cfg?.services ?? [], eventKeys: (cfg?.events ?? []).map((e) => e.key) });
+    // 0.321 (§337): the keys of monitors on the Security log, whose samples are redacted.
+    const report = sanitizeReport(raw, { services: cfg?.services ?? [], eventKeys: (cfg?.events ?? []).map((e) => e.key), securityKeys: (cfg?.events ?? []).filter((e) => e.log === 'Security').map((e) => e.key) });
     await this.prisma.endpointInventory.upsert({
       where: { endpointId },
       create: { endpointId, monitorReport: report as unknown as Prisma.InputJsonValue, monitorReportedAt: now },

@@ -20,6 +20,7 @@ import { FORECAST_ALERT_DAYS, forecastAlertVerdict, type ForecastAlertVerdict } 
 import { FORECAST, forecastDisk, type ForecastPoint } from '../metrics/disk-forecast';
 import { covers, isReadOnlyVolume, MOUNT_INPUT, mountParam, mountSuffix, volumeOf } from './volume-keys';
 import { evidence, type AlertEvidence } from './evidence';
+import { redactSecurityEvent } from '../event-log-collection/redact';
 
 export const MONITOR_KINDS = [
   'OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'AGENT_SILENT',
@@ -403,7 +404,7 @@ export const SAMPLES_MAX = 5;
  * kept: a compromised computer cannot invent monitors, or fill the database
  * with reports for keys nobody configured.
  */
-export function sanitizeReport(raw: unknown, asked: { services: string[]; eventKeys: string[] }): { services: ServiceReport[]; events: EventReport[] } {
+export function sanitizeReport(raw: unknown, asked: { services: string[]; eventKeys: string[]; securityKeys?: string[] }): { services: ServiceReport[]; events: EventReport[] } {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const wantSvc = new Map(asked.services.map((s) => [s.toLowerCase(), s]));
   const wantEv = new Set(asked.eventKeys);
@@ -431,7 +432,11 @@ export function sanitizeReport(raw: unknown, asked: { services: string[]; eventK
     const count = typeof e.count === 'number' && Number.isFinite(e.count) ? Math.max(0, Math.min(100_000, Math.round(e.count))) : 0;
     const sm = (e.sample && typeof e.sample === 'object' ? e.sample : null) as Record<string, unknown> | null;
     const int = (v: unknown, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max ? v : null);
-    const one = (x: Record<string, unknown>): EventSampleReport => ({ eventId: int(x.eventId, 4_294_967_295), level: int(x.level, 5), provider: cleanStr(x.provider, 128), message: cleanStr(x.message, LIMITS.sampleChars) });
+    // 0.321 (mon.event-log-redaction-monitor-fetch, §337; the owner's decision of 2026-12-29): a monitor on the
+    // Security log has its samples redacted with 0.316's table before the clamp, whatever the device did.
+    const security = !!asked.securityKeys?.includes(key);
+    const msg = (v: unknown) => cleanStr(security && typeof v === 'string' ? redactSecurityEvent(v) : v, LIMITS.sampleChars);
+    const one = (x: Record<string, unknown>): EventSampleReport => ({ eventId: int(x.eventId, 4_294_967_295), level: int(x.level, 5), provider: cleanStr(x.provider, 128), message: msg(x.message) });
     const sample = count > 0 && sm ? one(sm) : null;
     const many = count > 0 && Array.isArray(e.samples)
       ? e.samples.slice(0, Math.min(SAMPLES_MAX, count)).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object').map((x) => ({ ...one(x), at: isoOrNull(x.at) }))

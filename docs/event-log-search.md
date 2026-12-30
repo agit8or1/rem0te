@@ -12,8 +12,8 @@ The search covers what the server stores, and nothing else:
 | Stored by | What it is | How long it is kept |
 |---|---|---|
 | **Collected** | From 0.316: every event a device forwarded because its customer turned on *event log collection* (below), at the logs and levels the customer's policy names. Security log text is redacted on the device and again on the server; such a row says *Redacted*. | 30 days, and up to the customer's size cap (oldest dropped first). |
-| **Monitor match** | Every event an event-log monitor received ([monitoring.md](monitoring.md), *Event log match*): each distinct event once per device and monitor, with its newest sample (the message as the agent sent it, at most 300 characters), how often it was seen and when it was first and last seen. Events the classifier judged harmless are included, even though they never raised an alert. | As long as the device and the monitor exist. |
-| **Fetch** | The events a technician fetched on a device's *Event logs* tab ([inventory.md](inventory.md)). Two fetches of the same hours show each event once. | The agent-command retention window (90 days by default; the newest page per device always). |
+| **Monitor match** | Every event an event-log monitor received ([monitoring.md](monitoring.md), *Event log match*): each distinct event once per device and monitor, with its newest sample (at most 300 characters; Security log text redacted from 0.321), how often it was seen and when it was first and last seen. Events the classifier judged harmless are included, even though they never raised an alert. | As long as the device and the monitor exist. |
+| **Fetch** | The events a technician fetched on a device's *Event logs* tab ([inventory.md](inventory.md)); a Security page is redacted from 0.321. Two fetches of the same hours show each event once. | The agent-command retention window (90 days by default; the newest page per device always). |
 
 An event that was not collected, matched by a monitor or fetched is **not on
 the server and cannot be found here**. The page and the API say so in the same
@@ -37,7 +37,11 @@ here (the owner's decision of 2026-12-28):
   the device and again on the server: account, domain, security ID, logon ID,
   workstation and address values, e-mail and IPv4 addresses, domain SIDs,
   profile paths, long tokens and anything written as a password or key. What
-  the event was (a logon, its type) stays searchable.
+  the event was (a logon, its type) stays searchable. From 0.321 (the owner's
+  decision of 2026-12-29) technicians now see redacted Security log text in
+  event-monitor samples and alerts and in pages fetched on the *Event logs*
+  tab too, redacted the same way on the device and the server. Text stored
+  before 0.321 is not rewritten.
 - **Bounded on the device.** At each check-in the agent reads, oldest first,
   from where the server says it stopped (the last 24 hours the first time),
   and sends at most 500 events and the policy's cap (16 to 512 KB) within 20
@@ -49,7 +53,9 @@ here (the owner's decision of 2026-12-28):
 - **Audited.** Turning it on or off and every policy change is recorded
   (*EVENT_COLLECTION_ENABLED*, *_DISABLED*, *_POLICY_CHANGED*, before and
   after) and needs Read event logs plus a Business Owner, Configure
-  monitoring for the whole customer, or the MSP. An API key cannot.
+  monitoring for the whole customer, or the MSP. An API key cannot. From 0.321
+  a change asks you to confirm it is you (*Event log collection* under
+  *Confirm it is you*, off by default); reading it never does.
 - **Off again** stops forwarding; what was collected stays until it expires.
 
 Security notes: [security-invariants.md](security-invariants.md) §327. No
@@ -125,4 +131,4 @@ minute and the export to 10. An unknown value in any filter is a 400
 reach, is limited to 10 a minute and refuses an unknown field, log or level
 (*BAD_POLICY*). Devices post their batches to `POST /api/v1/enrollment/event-collect`
 with their device secret. Security notes:
-[security-invariants.md](security-invariants.md) §268 and §327.
+[security-invariants.md](security-invariants.md) §268, §327, §337 and §338.

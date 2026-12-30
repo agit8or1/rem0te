@@ -4959,6 +4959,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'integration/integration-admin.controller.ts': ['technicians.manage'],
     'monitoring/monitoring.controller.ts': ['monitoring.autoticket', 'monitoring.notify'],
     'monitoring/alert-quality.controller.ts': ['monitoring.qualityrule'],
+    // 0.321 (§338; the owner's decision of 2026-12-29): changing a customer's event log collection policy. Reading never asks.
+    'event-log-collection/event-collection.service.ts': ['monitoring.eventcollect'],
     // 0.270 (§273): changing the server probe allowlist (asks by default).
     'network-monitors/network-monitors.service.ts': ['network.allowlist'],
     'offboarding/offboarding.controller.ts': ['permissions.change'],
@@ -7885,6 +7887,19 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && pal.includes("\\$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe'")
       && pal.includes("\\$w32tm = Join-Path ([Environment]::SystemDirectory) 'w32tm.exe'") && (bare.match(/New-Object/g) ?? []).length === 1 && /New-Object System\.Net\.Sockets\.TcpClient\n/.test(pal),
     `${calls.length} call operator(s)`);
+  // 0.321 (sec.device-control-citool; the owner's decision of 2026-12-29, disclosed in 0.321's changelog and §86's
+  // paragraph): a third process, System32's CiTool.exe with the fixed argument line -lp -json, started once without the
+  // call operator so that it can be stopped after 15 seconds; its output bounded to 256 KB; nothing else starts one.
+  const citFn = pal.slice(pal.indexOf('function Get-Rem0tePalCiPolicies {'), pal.indexOf('\n}\n', pal.indexOf('function Get-Rem0tePalCiPolicies {')));
+  check('palette (0.321): CiTool is System32\'s, started once with the one fixed argument line -lp -json, stopped after 15 seconds, its output bounded; no other process start',
+    citFn.length > 1500
+      && pal.split("try { \\$citool = Join-Path ([Environment]::SystemDirectory) 'CiTool.exe' } catch { \\$citool = \\$null }").length === 2
+      && pal.split("\\$ciPsi = [Diagnostics.ProcessStartInfo]@{ FileName = \\$citool; Arguments = '-lp -json'; UseShellExecute = \\$false; RedirectStandardOutput = \\$true; CreateNoWindow = \\$true }").length === 2
+      && pal.split('\\$ciProc = [Diagnostics.Process]::Start(\\$ciPsi)').length === 2 && (pal.match(/Diagnostics\.Process\]::Start|ProcessStartInfo|\.Kill\(/g) ?? []).length === 3
+      && citFn.includes('if (-not \\$ciProc.WaitForExit(15000)) {') && citFn.includes('if (\\$txt.Length -gt 262144)') && citFn.includes('if (\\$pols.Count -ge 64) { continue }')
+      && !/FriendlyName = |VersionString|\$Matches\[0\]/.test(citFn.replace(/^\s*#.*$/gm, '')) && /appControlPolicies = \(Get-Rem0tePalCiPolicies\);/.test(pal)
+      && /if \(!PALETTE_CITOOL_LINES\.every\(\(l\) => code\.split\(l\)\.length === 2\)\)/.test(ws) && /export const CITOOL_MIN_AGENT = '0\.321\.0';/.test(cat),
+    'windows-script.ts Get-Rem0tePalCiPolicies / assertPaletteBlockSafe; catalog.ts CITOOL_MIN_AGENT');
   // One host-name rule in three places (TS source literals unescaped once).
   const tsRe = /export const HOSTNAME_RE_SOURCE = '([^']+)';/.exec(cat)?.[1]?.replace(/\\\\/g, '\\');
   const psRaw = /export const PALETTE_HOSTNAME_RE = '([^']+)';/.exec(ws)?.[1];
@@ -25423,6 +25438,65 @@ function literalDispatch(source, paths) {
       && read('docs/security-invariants.md').includes('§328 (0.317)') && read('docs/security-invariants.md').includes('2026-12-28') && read('docs/security-invariants.md').includes('**No\nrelease owner has published a real feed, and no real Windows computer has run\nit.**'),
     'ci.yml / run-e2e.sh / curatedfeed_test.go / docs');
   console.log('\n§328 Curated third-party update policies: approved once on the signer, versions and hashes only from the feed it verifies itself (0.317)');
+}
+
+{
+  // §337 (0.321): Security log redaction on the event monitor and the Event logs tab's fetch
+  // (mon.event-log-redaction-monitor-fetch), the owner's decision of 2026-12-29.
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const eng = read('apps/api/src/monitoring/engine.ts'), mon = read('apps/api/src/monitoring/monitoring.service.ts');
+  const inv = read('apps/api/src/endpoint-inventory/endpoint-inventory.service.ts');
+  const fetchFn = ws.slice(ws.indexOf('function Get-Rem0teEventLog(\\$p) {'), ws.indexOf('\n}\n', ws.indexOf('function Get-Rem0teEventLog(\\$p) {')));
+  const monBlk = ws.slice(ws.indexOf('# ---- Monitoring (0.29)'), ws.indexOf('# Apply a staged RustDesk upgrade.'));
+  check('§337: the heartbeat defines the collection table\'s Protect-Rem0teEventText before the fetch and the monitor, and both redact the Security log with it, before their clamps',
+    /export const EVENT_REDACT_FUNCTION = \(\(\) => \{\s*const a = EVENT_COLLECT_BLOCK\.indexOf\('function Protect-Rem0teEventText\('\);/.test(ws)
+      && /\$\{EVENT_REDACT_FUNCTION\}\nfunction Get-Rem0teEventLog\(\\\$p\) \{/.test(ws) && ws.indexOf('${EVENT_REDACT_FUNCTION}') < ws.indexOf('# ---- Monitoring (0.29)')
+      && fetchFn.includes("if (\\$logName -eq 'Security') { \\$m = Protect-Rem0teEventText \\$m }\n        elseif (\\$m.Length -gt 2000)")
+      && monBlk.includes("if (\\$ln -eq 'Security') { \\$m = Protect-Rem0teEventText \\$m }\n                if (\\$m.Length -gt 300)")
+      && monBlk.includes("if (\\$ln -eq 'Security') { \\$m5 = Protect-Rem0teEventText \\$m5 }\n                    if (\\$m5.Length -gt 300)"),
+    'windows-script.ts EVENT_REDACT_FUNCTION / Get-Rem0teEventLog / the monitor block');
+  check('§337: the server redacts again, from its own facts: a fetched page by the command\'s logName, a monitor\'s samples by the keys its own rules put on the Security log',
+    /import \{ redactSecurityEvent \} from '\.\.\/event-log-collection\/redact';/.test(eng) && /const security = !!asked\.securityKeys\?\.includes\(key\);\s*const msg = \(v: unknown\) => cleanStr\(security && typeof v === 'string' \? redactSecurityEvent\(v\) : v, LIMITS\.sampleChars\);/.test(eng)
+      && /message: msg\(x\.message\) \}\);/.test(eng)
+      && /securityKeys: \(cfg\?\.events \?\? \[\]\)\.filter\(\(e\) => e\.log === 'Security'\)\.map\(\(e\) => e\.key\)/.test(mon)
+      && /import \{ redactSecurityEvent \} from '\.\.\/event-log-collection\/redact';/.test(inv) && /const security = logName === 'Security';/.test(inv)
+      && /message: str\(security && typeof o\.message === 'string' \? redactSecurityEvent\(o\.message\) : o\.message, MAX_MESSAGE_CHARS\) \?\? null,/.test(inv)
+      && /result = \{ events: this\.sanitizeEvents\(payload\.events, \(cmd\.params as \{ logName\?: unknown \} \| null\)\?\.logName\) \};/.test(inv),
+    'monitoring/engine.ts sanitizeReport / monitoring.service.ts ingestReport / endpoint-inventory sanitizeEventLogPage');
+  const md = read('docs/security-invariants.md');
+  const para = md.slice(md.indexOf('§337 (0.321)'), md.indexOf('§337 (0.321)') + 3000);
+  check('§337: CI runs the unit suite and run-e2e.sh the e2e; the docs say technicians now see redacted Security text, and the paragraph cites the owner',
+    /run: node apps\/api\/scripts\/unit-event-log-redaction-paths\.mjs/.test(read('.github/workflows/ci.yml')) && /\bevent-log-collection\b/.test(read('scripts/run-e2e.sh'))
+      && /The Event logs tab\\?'s fetch: a Security page is stored redacted/.test(read('apps/api/scripts/e2e-event-log-collection.mjs'))
+      && para.includes("the owner's\ndecision of 2026-12-29") && para.includes('**Technicians now see redacted Security log text**')
+      && /technicians now see redacted Security log text/i.test(read('docs/event-log-search.md').replace(/\s+/g, ' ')),
+    'ci.yml / run-e2e.sh / e2e-event-log-collection.mjs / docs');
+  console.log('\n§337 Security log redaction on the event monitor and the fetch, on the device and the server (0.321)');
+}
+
+{
+  // §338 (0.321): changing a customer's event log collection policy asks for a fresh confirmation
+  // (monitoring.eventcollect), the owner's decision of 2026-12-29. Reading never asks.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
+  const ctl = strip(read('apps/api/src/event-log-collection/event-collection.controller.ts'));
+  const svc = read('apps/api/src/event-log-collection/event-collection.service.ts');
+  const set = svc.slice(svc.indexOf('  async setPolicy('), svc.indexOf('\n  }\n', svc.indexOf('  async setPolicy(')));
+  const get = svc.slice(svc.indexOf('  async getPolicy('), svc.indexOf('\n  }\n', svc.indexOf('  async getPolicy(')));
+  const at = ['await this.acl.assertBusinessInScope(actor, input.customerId);', 'this.assertMayConfigure(actor, b.id);', "assertFresh(freshMethod, { action: 'monitoring.eventcollect',", 'await this.prisma.$transaction('].map((x) => set.indexOf(x));
+  check('§338: the key is in the catalog (Monitoring & notifications, off by default like the other monitoring keys); the change asks it after scope and reach, before the transaction; the read never asks',
+    /\{ key: 'monitoring\.eventcollect', group: 'Monitoring & notifications', label: 'Event log collection', default: 'off',/.test(cat)
+      && at.every((i, n) => i > 0 && (n === 0 || i > at[n - 1])) && get.length > 50 && !/assertFresh/.test(get)
+      && /@StepUp\('monitoring\.eventcollect'\)\s*@Put\(\)\s*@RequireCapability\(CAP\.COMPUTERS_EVENT_LOGS\)\s*@RateLimit\(10\)\s*async set\(@Actor\(\) actor: ActorContext, @Body\(\) body: unknown, @Req\(\) req: Request\) \{\s*return \{ success: true, data: await this\.svc\.setPolicy\(actor, body, this\.fresh\(req\)\) \};/.test(ctl)
+      && /@NoStepUp\(\)\s*@NoSignedApproval\(\)\s*@ObjectScope\('customer', 'filtered'\)\s*@Controller\('event-logs\/collection'\)/.test(ctl) && (ctl.match(/@StepUp\(/g) ?? []).length === 1,
+    'confirm-catalog.ts / event-collection.controller.ts / event-collection.service.ts setPolicy, getPolicy');
+  const e2e = read('apps/api/scripts/e2e-event-log-collection.mjs');
+  const md = read('docs/security-invariants.md');
+  check('§338: the e2e proves it with every key asking (refused without, nothing written; the read not asked; allowed after a step-up); the paragraph cites the owner',
+    /await confirmEverythingAsks\(prisma\);/.test(e2e) && /'STEP_UP_REQUIRED'[\s\S]{0,200}=== 'monitoring\.eventcollect'/.test(e2e) && /reading the policy never asks/.test(e2e) && /r = await put\(F\.owen, \{\}\);/.test(e2e)
+      && md.includes('§338 (0.321)') && md.slice(md.indexOf('§338 (0.321)'), md.indexOf('§338 (0.321)') + 2500).includes("owner's decision of 2026-12-29"),
+    'e2e-event-log-collection.mjs / docs');
+  console.log('\n§338 Event log collection policy changes ask for a fresh confirmation; reading never does (0.321)');
 }
 
 if (failures.length > 0) {

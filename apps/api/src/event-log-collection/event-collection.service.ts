@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { assertFresh } from '../security-controls/review';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
@@ -27,7 +28,7 @@ const SWEEP_FIRST_MS = 10 * 60_000;
  *     `computers:event_logs` in the customer's scope; changing needs that AND
  *     the monitoring configuration reach (`monitoring:configure` for the
  *     whole customer, a Business Owner, or the MSP), a person (never an API
- *     key), and writes the change and its audit row in one transaction:
+ *     key), from 0.321 a fresh confirmation (`monitoring.eventcollect`, §338), and writes the change and its audit row in one transaction:
  *     EVENT_COLLECTION_ENABLED, _DISABLED or _POLICY_CHANGED with the closed
  *     before and after.
  *   - forHeartbeat: what an authenticated Windows device is told to send,
@@ -111,10 +112,12 @@ export class EventCollectionService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async setPolicy(actor: ActorContext, body: unknown) {
+  async setPolicy(actor: ActorContext, body: unknown, freshMethod: string | null = null) {
     const input = parsePolicy(body);
     const b = await this.acl.assertBusinessInScope(actor, input.customerId);
     this.assertMayConfigure(actor, b.id);
+    // 0.321 (§338; the owner's decision of 2026-12-29): confirm it is you, after scope and reach, before anything is read or written.
+    assertFresh(freshMethod, { action: 'monitoring.eventcollect', message: 'Confirm it is you to change which event logs this customer\'s devices send.' });
     const after = policyView(input);
     const changed = await this.prisma.$transaction(async (tx) => {
       const before = await tx.eventCollectionPolicy.findUnique({ where: { customerId: b.id } });

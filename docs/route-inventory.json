@@ -18,7 +18,7 @@
     "signature": 11,
     "token": 26
   },
-  "stepUpRoutes": 247,
+  "stepUpRoutes": 248,
   "signedApprovalRoutes": 47,
   "byObjectScope": {
     "endpoint": 335,
@@ -540,7 +540,7 @@
     {"method":"GET","paths":["/api/v1/enrollment/tokens/:id/status"],"controller":"EnrollmentController","handler":"tokenStatus","guards":["CapabilitiesGuard","JwtAuthGuard"],"principal":"session","access":"capability","capabilities":["computers:view"],"tenantBoundary":"the caller's grants (scope and visibility in the service)","stepUp":[],"signedApproval":[],"objectScope":["filtered"]},
     {"method":"POST","paths":["/api/v1/enrollment/worker/poll"],"controller":"EnrollmentController","handler":"workerPoll","guards":[],"principal":"device","access":"public","publicAuth":"device","tenantBoundary":"the authenticated computer","stepUp":[],"signedApproval":[],"objectScope":["credential","endpoint","filtered","owner"]},
     {"method":"GET","paths":["/api/v1/event-logs/collection"],"controller":"EventCollectionController","handler":"get","guards":["CapabilitiesGuard","JwtAuthGuard"],"principal":"session","access":"capability","capabilities":["computers:event_logs"],"tenantBoundary":"the caller's grants (scope and visibility in the service)","stepUp":[],"signedApproval":[],"objectScope":["customer","filtered"]},
-    {"method":"PUT","paths":["/api/v1/event-logs/collection"],"controller":"EventCollectionController","handler":"set","guards":["CapabilitiesGuard","JwtAuthGuard"],"principal":"session","access":"capability","capabilities":["computers:event_logs"],"tenantBoundary":"the caller's grants (scope and visibility in the service)","stepUp":[],"signedApproval":[],"objectScope":["customer","filtered"]},
+    {"method":"PUT","paths":["/api/v1/event-logs/collection"],"controller":"EventCollectionController","handler":"set","guards":["CapabilitiesGuard","JwtAuthGuard"],"principal":"session","access":"capability","capabilities":["computers:event_logs"],"tenantBoundary":"the caller's grants (scope and visibility in the service)","stepUp":["monitoring.eventcollect"],"signedApproval":[],"objectScope":["customer","filtered"]},
     {"method":"GET","paths":["/api/v1/event-logs/search"],"controller":"EventLogSearchController","handler":"search","guards":["CapabilitiesGuard","JwtAuthGuard"],"principal":"session","access":"capability","capabilities":["computers:event_logs"],"tenantBoundary":"the caller's grants (scope and visibility in the service)","stepUp":[],"signedApproval":[],"objectScope":["customer","filtered"]},
     {"method":"GET","paths":["/api/v1/event-logs/search/export"],"controller":"EventLogSearchController","handler":"export","guards":["CapabilitiesGuard","JwtAuthGuard"],"principal":"session","access":"capability","capabilities":["computers:event_logs"],"tenantBoundary":"the caller's grants (scope and visibility in the service)","stepUp":[],"signedApproval":[],"objectScope":["customer","filtered"]},
     {"method":"GET","paths":["/api/v1/healthz"],"controller":"HealthController","handler":"health","guards":[],"principal":"anonymous","access":"public","publicAuth":"anonymous","tenantBoundary":"none: it serves only what is public by design","stepUp":[],"signedApproval":[],"objectScope":["none"]},

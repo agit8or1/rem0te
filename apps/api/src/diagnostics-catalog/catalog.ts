@@ -241,7 +241,8 @@ const MDM_PROVIDER_RE = /^[A-Za-z0-9 ._-]{1,64}$/;
  * and App Control for Business (WDAC) through Win32_DeviceGuard's
  * CodeIntegrityPolicyEnforcementStatus and
  * UsermodeCodeIntegrityPolicyEnforcementStatus (0 off, 1 audit, 2 enforced).
- * CiTool's list of policies is not read (the palette runs no tool but w32tm).
+ * From 0.321 (sec.device-control-citool, §86) CiTool's list of policies is
+ * read too, by its own function (CITOOL_MIN_AGENT, sanitizeCiPolicies).
  */
 export const DC_RS_ROOT = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices';
 export const DC_ACCESS = ['read', 'write', 'execute'] as const;
@@ -283,8 +284,8 @@ export const DEVICE_CONTROL_MIN_AGENT = '0.243.0';
  * `…\Custom\Deny_Write\List`) give class GUIDs only. The per-user policy
  * is read from each signed-in account's loaded hive under HKEY_USERS (at most
  * 20): Deny_All and Removable Disks Deny write, as counts of accounts, never
- * an account. Still not read: CiTool's App Control policy list (the palette
- * runs no tool but w32tm and dsregcmd, §86) and third-party tools.
+ * an account. Still not read: third-party tools. (CiTool's App Control
+ * policy list is read from 0.321 by its own function, sanitizeCiPolicies.)
  */
 export const DEVICE_CONTROL_SOURCE_VALUES: readonly { id: string; path: string; name: string }[] = [
   { id: 'wpdSecondRead', path: `${DC_RS_ROOT}\\{F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}`, name: 'Deny_Read' },
@@ -299,6 +300,22 @@ export const DC_CUSTOM_LISTS = { denyRead: `${DC_RS_ROOT}\\Custom\\Deny_Read\\Li
 export const DC_PER_USER_MAX = 20;
 /** The heartbeat release that added these reads: an older one sends no `sources`, and they read as not read. */
 export const DEVICE_CONTROL_SOURCES_MIN_AGENT = '0.313.0';
+
+/**
+ * 0.321 (sec.device-control-citool, §86; the owner's decision of 2026-12-29):
+ * App Control for Business policies from System32's `CiTool.exe -lp -json`,
+ * read by security_baseline's Get-Rem0tePalCiPolicies as
+ * `appControlPolicies` (bounded to 15 seconds and 256 KB on the device). Per
+ * policy only its id and its base policy's id (GUIDs), whether it is signed,
+ * a system policy, on disk, in effect (`enforced`, CiTool's IsEnforced: the
+ * policy is active, whatever its mode) and authorized, and from its options
+ * audit mode and user-mode code integrity (UMCI); never its name, version or
+ * any other option. At most CITOOL_MAX_POLICIES. A value CiTool did not give
+ * is null, which the judges read as unknown.
+ */
+export const CITOOL_MIN_AGENT = '0.321.0';
+export const CITOOL_MAX_POLICIES = 64;
+const CI_GUID_RE = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
 const DC_GUID_RE = /^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$/;
 
 /**
@@ -949,6 +966,37 @@ function sanitizeDeviceControl(v: unknown) {
   };
 }
 
+/**
+ * 0.321 (sec.device-control-citool, §86): CiTool's policy list, kept to the
+ * closed fields. An agent before 0.321 sends none: { reported: false }. A
+ * policy without a GUID id is dropped; `base` is decided here (its id equals
+ * its base policy's id), never taken from the device.
+ */
+export function sanitizeCiPolicies(v: unknown) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { reported: false as const };
+  const x = v as Record<string, unknown>;
+  const read = bool(x.read) === true;
+  const guid = (g: unknown) => (typeof g === 'string' && CI_GUID_RE.test(g.toUpperCase()) ? g.toUpperCase() : null);
+  const seen = new Set<string>();
+  const policies = read ? list(x.policies, CITOOL_MAX_POLICIES).map((p) => {
+    const id = guid(p.id), baseId = guid(p.baseId);
+    return {
+      id, baseId, base: id !== null && baseId !== null ? id === baseId : null,
+      signed: bool(p.signed), system: bool(p.system), onDisk: bool(p.onDisk), enforced: bool(p.enforced), authorized: bool(p.authorized),
+      audit: bool(p.audit), umci: bool(p.umci),
+    };
+  }).filter((p): p is typeof p & { id: string } => p.id !== null && !seen.has(p.id) && !!seen.add(p.id)) : [];
+  return {
+    reported: true as const,
+    read,
+    ran: bool(x.ran) === true,
+    exitCode: int(x.exitCode, -2_147_483_648, 4_294_967_295),
+    total: read ? Math.max(int(x.total, 0, 100_000) ?? 0, policies.length) : 0,
+    policies,
+    error: str(x.error, 200),
+  };
+}
+
 /** 0.313 (§239): the listed values, the two lists as class GUIDs only, the per-user counts; nothing else. */
 function sanitizeDcSources(v: unknown) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return { reported: false as const };
@@ -1439,6 +1487,8 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
         deviceControl: sanitizeDeviceControl(r.deviceControl),
         // 0.268 (sec.local-admin-passwords, §271).
         laps: sanitizeLaps(r.laps),
+        // 0.321 (sec.device-control-citool, §86): CiTool's App Control policy list.
+        appControlPolicies: sanitizeCiPolicies(r.appControlPolicies),
       };
     }
     case 'app_control_audit':

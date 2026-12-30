@@ -1760,6 +1760,22 @@ nothing signed, no new route, nothing that changes the computer.
 - **One process.** The call operator appears exactly once:
   System32's `w32tm.exe /query /status`. (0.282, §289: and once more, on
   its own fixed line, for System32's `dsregcmd.exe /status`; two in all.)
+  **Changed in 0.321, at the owner's decision of 2026-12-29
+  (`sec.device-control-citool`), disclosed in 0.321's changelog:** a third
+  process, System32's `CiTool.exe` with the one fixed argument line
+  `-lp -json` (list App Control policies; read only). It is the one process
+  not started by the call operator, so that it can be bounded in time:
+  `[Diagnostics.Process]::Start` of a `ProcessStartInfo` built on one fixed
+  line (`PALETTE_CITOOL_LINES`: the absolute path, the arguments, no shell,
+  standard output redirected), each once; `WaitForExit(15000)`, then `Kill`
+  of that process only; output over 256 KB is not parsed; at most 64
+  policies. The guard's static-call list gains `[Diagnostics.Process]::Start`
+  and its method list `Kill`, `ReadToEndAsync`, `Wait` and `WaitForExit`, for
+  this read only. Of each policy only its id, its base policy's id, signed,
+  system, on disk, in effect, authorized, audit mode and user-mode code
+  integrity leave the device; never its name, version or other options.
+  A CiTool that is missing, did not finish, exited non-zero or answered
+  something else is unread, and the server reads that as unknown.
 - **Never read:** a recovery password, a protector id, a product key or a
   task's actions. §86 checks all of this again, independently of the guard.
 - **Typed parameters** exist for `dns_lookup { name }` and
@@ -8910,8 +8926,11 @@ is a denial; a switch, list or Defender value that could not be read is
 unknown; Defender device control turned on is unknown, never fail, because
 its rules are not read; a per-user denial is said in the evidence and is not
 a device-wide pass. An agent before 0.313 is judged as before. CiTool's list
-of App Control policies is still not read (it would need a palette change,
-§86), nor any third-party tool. Proof: `unit-security-device-control.mjs`
+of App Control policies was still not read (it needed a palette change,
+§86), nor any third-party tool. From 0.321 (the owner's decision of
+2026-12-29) CiTool's list is read by its own palette function,
+`Get-Rem0tePalCiPolicies`, outside `Get-Rem0tePalDeviceControl`, whose
+command list and "no CiTool" rule above are unchanged. Proof: `unit-security-device-control.mjs`
 (CI) covers the lists against the signed script, the sanitiser on hostile
 input, every new judge case, and under pwsh the function against stub hives
 and keys in the four worlds. **Nothing has run on a real Windows computer,
@@ -12063,7 +12082,8 @@ default; a policy of Windows logs and levels; agent batches under a
 bandwidth cap; 30-day retention and a size cap per customer, oldest dropped
 first and counted; the Security log only when named, then redacted on the
 device and again on the server. No redaction existed on the monitor or fetch
-paths, so `event-log-collection/redact.ts` is one rule table, run by
+paths (from 0.321 they use this one too, §337), so
+`event-log-collection/redact.ts` is one rule table, run by
 `redactSecurityEvent` and generated into the agent's
 `Protect-Rem0teEventText`; the unit test compares both byte for byte under
 pwsh. **A device cannot turn it on**: `eventCollect` goes only to an
@@ -12074,8 +12094,8 @@ while off (§166's public list gains `EnrollmentController.eventCollect`,
 the window, 500 events and the byte cap; the cursor never passes what did not
 fit. `PUT /event-logs/collection` needs `computers:event_logs`, the
 monitoring configuration reach and a person; the change and its
-`EVENT_COLLECTION_*` audit row are one transaction (no step-up key: that is a
-catalog decision). Collected events are read only by §268's search, for its
+`EVENT_COLLECTION_*` audit row are one transaction (no step-up key in 0.316;
+from 0.321 `monitoring.eventcollect`, §338). Collected events are read only by §268's search, for its
 device ids. `sweep.ts` deletes only `CollectedEvent` rows, never an audit row.
 The agent block reads with `Get-WinEvent` only, checks each log name, stops at
 500 events, 16-512 KB or 20 seconds, and posts once. Proof:
@@ -12146,5 +12166,52 @@ The pieces:
 and `e2e-third-party-signed-policy.mjs` (`run-e2e.sh`), all simulated. **No
 release owner has published a real feed, and no real Windows computer has run
 it.**
+
+§337 (0.321) is Security log redaction on the event monitor and the Event
+logs tab's fetch (`mon.event-log-redaction-monitor-fetch`), at the owner's
+decision of 2026-12-29: 0.316's redaction (§327, `redact.ts`) applies to
+event-monitor matches and technician fetches too, on the device and again on
+the server. **Technicians now see redacted Security log text** in an event
+monitor's samples and alerts and in a fetched Security page: account, domain,
+SID, logon id, workstation and address values, e-mail and IPv4 addresses,
+credentials, long tokens and user-profile paths are replaced; the event's
+shape (which fields, logon type, status codes) is kept. Other logs are
+unchanged. **On the device**, the heartbeat defines
+`Protect-Rem0teEventText` (`EVENT_REDACT_FUNCTION`, the collection block's
+own text of redact.ts's table) before `Get-Rem0teEventLog` and the monitor
+block, and both call it only when the log is `Security`: the fetch before its
+2,000-character clamp, the monitor before cutting each sample to 300.
+**On the server**, whatever an older device sent: `sanitizeEventLogPage`
+(endpoint-inventory) redacts a page when the command's own validated
+`logName` is `Security`, and `sanitizeReport` (monitoring/engine.ts) redacts
+the samples of the keys `ingestReport` names from its own rules as monitors on
+the Security log, each before its clamp; the device's word decides neither.
+Rows stored before 0.321 (old fetched pages, fingerprints and alert details)
+are not rewritten; they age out on their own retention. Proof:
+`unit-event-log-redaction-paths.mjs` (CI; with pwsh the fetch and the monitor
+block run against a stub `Get-WinEvent` and match `redactSecurityEvent` byte
+for byte) and `e2e-event-log-collection.mjs` (`run-e2e.sh`: an unredacted
+Security page and monitor report from a device stored redacted, other logs
+not). **No real Windows computer has sent a redacted page or sample; every
+test is simulated.**
+
+§338 (0.321) is the step-up for event log collection policy changes, at the
+owner's decision of 2026-12-29: changing a customer's event-collection policy
+requires a fresh sign-in, like other monitoring-scope changes. It is a new
+confirm catalog key, `monitoring.eventcollect` (Monitoring & notifications),
+**off by default like every monitoring key** (the owner's 0.64 "just on
+login"), so it asks only where a Platform Admin turns it to ask, or after the
+fail-closed rules of §62. `PUT /event-logs/collection` declares
+`@StepUp('monitoring.eventcollect')`, and `EventCollectionService.setPolicy`
+calls `assertFresh` with it after scope and the configuration reach, before
+the transaction reads or writes anything; a refused change writes no policy
+and no audit row. Reading the policy (`GET`) never asks. §62's per-file list
+gains `event-log-collection/event-collection.service.ts`:
+`monitoring.eventcollect`, disclosed in 0.321's changelog. The console's Save
+button says "(re-authenticate)" when the key asks. Proof:
+`e2e-event-log-collection.mjs` (`run-e2e.sh`, every key set to ask): the
+change without a fresh confirmation is `STEP_UP_REQUIRED` naming the key and
+writes nothing, the read is not asked, and the same change after a password
+step-up goes through.
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

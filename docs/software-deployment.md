@@ -481,15 +481,13 @@ refuses with `paused` before winget is asked anything.
 | That the bytes `winget install` runs match the source manifest | **winget** | Its own hash check, which the agent never overrides |
 | That the package is installed afterwards | The **agent** | The detection rule |
 
-**The residual gap.** `winget install` downloads the installer again from the source. The agent hashed the copy
-`winget download` fetched moments earlier; winget checks the copy it installs against the source's manifest. Between
-those steps, an edit to the source manifest pointing at different bytes with a matching hash would be installed by
-winget, bytes the agent never hashed. Installing the agent's own verified copy (`winget install --manifest`) would
-close the window, but needs winget's `LocalManifestFiles` admin setting on machine-wide, letting anyone with admin
-rights install from any local manifest. The window is seconds long, needs a change to the winget community
-repository, and the detection rule still has to confirm the result. **This gap is accepted as documented (0.36.1
-decision)**, and `LocalManifestFiles` stays off: turning it on would trade that window for a standing, machine-wide
-way for any local administrator to install from an arbitrary manifest.
+**The download-to-install gap, closed in 0.184.** Until 0.184 `winget install` downloaded the installer again from
+the source, so an edit to the source manifest between the agent's hash and the install could run bytes the agent never
+hashed (accepted in 0.36.1). From 0.184 the agent installs with `winget install --manifest` of the one manifest it
+verified, hashed again just before (`manifest_changed`), so winget refuses an installer that is not the pinned hash
+(`hash_mismatch`, nothing runs). winget's `LocalManifestFiles` admin setting, which that needs, is turned on for the
+install only when it was off and back off afterwards; if it cannot be, the install fails and never falls back to
+`--id`. This has not run on real Windows yet.
 
 **Dependencies are not installed** (`--skip-dependencies`). A package that needs another one needs that one as its
 own catalog entry, installed first.
