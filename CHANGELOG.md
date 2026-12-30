@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.22] — 2026-12-29 · *Plinth*
+
+Pin the existing three-hour combined test limit. Check that the browser suite still runs after an API failure and that no step can ignore errors. The workflow and both suites are unchanged.
+
+Roadmap: no item moved
+
 ## [0.305.20] — 2026-12-29 · *Plinth*
 
 Keep the Plinth compatibility tests and require an explicit refusal for unknown disk cleanup on older agents. Verify the two inventory reads and isolate Connect fixtures before the browser checks. Skip customer lookups for unassigned devices in the fleet reference test and keep all seven scoped lookups for assigned devices.
