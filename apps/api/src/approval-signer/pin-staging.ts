@@ -8,13 +8,25 @@ export function withPinStaging(dir: string, publish: (file: string) => boolean):
   const lock = join(dir, 'update-trust', 'pin.lock');
   const file = join(lock, 'new-root');
   mkdirSync(lock, { mode: 0o700 });
-  try {
-    return publish(file);
-  } finally {
+  const cleanup = () => {
     try { unlinkSync(file); } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
     // Non-recursive by design. Leave unexpected contents for operator review.
     rmdirSync(lock);
+  };
+
+  let result: boolean;
+  try {
+    result = publish(file);
+  } catch (publicationError) {
+    try {
+      cleanup();
+    } catch (cleanupError) {
+      throw new AggregateError([publicationError, cleanupError], 'Root pin publication and cleanup both failed');
+    }
+    throw publicationError;
   }
+  cleanup();
+  return result;
 }

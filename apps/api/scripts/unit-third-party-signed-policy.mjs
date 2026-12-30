@@ -36,6 +36,7 @@ import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const dist = join(here, '..', 'dist');
+const { withPinStaging } = require(join(dist, 'approval-signer', 'pin-staging.js'));
 const { SignerStore } = require(join(dist, 'approval-signer', 'store.js'));
 const { readRelayFile } = require(join(dist, 'third-party-patching', 'relay-file.js'));
 const { startSigner } = require(join(dist, 'approval-signer', 'server.js'));
@@ -114,6 +115,21 @@ const dir = mkdtempSync(join(tmpdir(), 'rem0te-tp-signer-'));
     && (process.platform === 'win32' || (statSync(join(trust, 'pinned-root.json')).mode & 0o777) === 0o600));
   check('ordinary pin never overwrites another pin', !store.pinRoot(two, false) && store.pinnedRoot()?.equals(one));
   const lock = join(trust, 'pin.lock');
+  const failure = new Error('publication failed');
+  let caught;
+  try {
+    withPinStaging(scratch, (path) => { writeFileSync(path, one, { flag: 'wx' }); throw failure; });
+  } catch (error) { caught = error; }
+  check('failed publication releases its lock and preserves the error', caught === failure && !readdirSync(trust).includes('pin.lock'));
+  const unexpected = join(lock, 'unexpected');
+  try {
+    withPinStaging(scratch, () => { writeFileSync(unexpected, one, { flag: 'wx' }); throw failure; });
+  } catch (error) { caught = error; }
+  check('both failures are visible and unexpected data is left for review',
+    caught instanceof AggregateError && caught.errors.length === 2 && caught.errors[0] === failure
+    && caught.errors[1] instanceof Error && readFileSync(unexpected).equals(one));
+  rmSync(unexpected);
+  rmSync(lock, { recursive: true });
   const retained = ['script-revocations', 'software-revocations', 'high-risk-content', 'script-history']
     .map((name) => join(scratch, name, 'retained.json'));
   for (const file of retained) writeFileSync(file, one, { flag: 'wx' });
