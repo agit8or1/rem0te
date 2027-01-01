@@ -63,6 +63,8 @@ export type Capability = (typeof CAP)[keyof typeof CAP];
 export interface CurrentUser {
   id: string;
   email: string;
+  /** 0.323: the sign-in name (null only from an API older than 0.323). */
+  username?: string | null;
   isPlatformAdmin: boolean;
   roleType: string | null;
   accessLevel: AccessLevel;

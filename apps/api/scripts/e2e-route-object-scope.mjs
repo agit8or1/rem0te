@@ -189,6 +189,12 @@ const BODY = {
   // 0.276 (§281, §282): a cluster's backup policy, and a snapshot of a guest.
   'POST /api/v1/proxmox/clusters/:id/backup-policy': { reason: REASON, policy: { schema: 'rem0te-pve-backup-policy/1', maxAgeHours: 24, requireVerified: false, rollouts: true, guestInstalls: true, snapshotHours: null } },
   'POST /api/v1/proxmox/guests/:id/snapshot': { reason: REASON },
+  // 0.311.4 (§317) and 0.315.0 (§324): a container's rule (cleared), and installing a package; valid bodies, so the
+  // refusal answered is the scope's, not the body's (0.325.1).
+  'POST /api/v1/proxmox/guests/:id/ct-policy': { policy: null, reason: REASON },
+  // 0.325.3 (§350): the access mode is now a validated body (SetAccessModeDto), as the console sends it.
+  'PATCH /api/v1/endpoints/:id/access-mode': { accessMode: 'COMPANY_WIDE' },
+  'POST /api/v1/endpoints/:id/linux-packages/software': { name: 'htop', edition: '3.3.0-4', operation: 'install', reason: REASON },
   'POST /api/v1/actions/:id/reconcile': { found: 'running', note: REASON },
   'POST /api/v1/automation/schedules/:id/pause': { reason: REASON },
   'POST /api/v1/automation/schedules/:id/revoke': { reason: REASON },
@@ -376,6 +382,8 @@ async function all() {
   await fx('invSnapshot', 'inventorySnapshot', () => prisma.inventorySnapshot.create({ data: { tenantId: T, customerId: B.id, takenAt: new Date(), trigger: 'on_demand', ruleVersion: 1, staleAfterDays: 14, memberCount: 0, counts: [], totals: { active: 0, offline: 0, stale: 0, retired: 0, pending: 0 }, digest: createHash('sha256').update('[]').digest('hex'), changes: { previous_snapshot_id: null, added: 0, removed: 0, retired: 0, moved: 0, added_ids: [], removed_ids: [], retired_ids: [], moves: [], truncated: false } } }));
   await fx('site', 'site', () => prisma.site.create({ data: { customerId: B.id, tenantId: T, name: `${MARK} site` } }));
   await fx('group', 'endpointGroup', () => prisma.endpointGroup.create({ data: { tenantId: T, customerId: B.id, name: `${MARK} group` } }));
+  // 0.319 (§331): an installation-health exception scoped to business B, owned by B's owner.
+  await fx('ihException', 'installationHealthException', () => prisma.installationHealthException.create({ data: { id: randomBytes(16).toString('hex'), customerId: B.id, checkId: 'identity.mfa_coverage', reason: `${MARK} exception`, ownerId: ownerB.id, expiresAt: new Date(Date.now() + 7 * 86_400_000), createdById: ownerB.id } }));
   await fx('view', 'savedView', () => prisma.savedView.create({ data: { tenantId: T, customerId: B.id, userId: ownerB.id, name: `${MARK} view`, resource: 'devices', shared: true, filters: {} } }));
   await fx('apiKey', 'apiKey', () => prisma.apiKey.create({ data: { tenantId: T, customerId: B.id, createdById: ownerB.id, name: `${MARK} key`, keyHash: sha(hex(24)), keyPrefix: `rk_${hex(4)}`, scopes: ['computers:read'] } }));
   await fx('token', 'deviceClaimToken', () => prisma.deviceClaimToken.create({ data: { tenantId: T, token: sha(hex(16)), expiresAt: inHour, customerName: B.name, customerId: B.id, accessMode: 'COMPANY_WIDE', assignedUserIds: [], createdById: ownerB.id } }));
@@ -548,6 +556,8 @@ async function all() {
     'device-duplicates': 'dupSuggestion',
     // 0.285 (§292).
     'inventory/snapshots': 'invSnapshot',
+    // 0.319 (§331): an installation-health exception of business B.
+    'security/compliance/installation-health/exceptions': 'ihException',
   };
   const BY_NAME = {
     businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', alertId: 'alert', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',

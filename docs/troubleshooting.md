@@ -8,8 +8,8 @@ it.**
 
 ## "Failed to connect: the target device is offline or does not exist"
 
-This is hbbs's answer, relayed by the client. It has four distinct causes that
-look identical from the technician's chair, and one command tells them apart.
+hbbs's answer, relayed by the client. Its four causes look identical from the
+technician's chair; one command tells them apart.
 
 ### First move, always
 
@@ -25,10 +25,9 @@ sudo deploy/scripts/hbbs-probe.py <rustdesk-id>
 | `LICENSE_MISMATCH` | Keys disagree | [Key mismatch](#key-mismatch) |
 | `timed out` | hbbs has the device registered, but the device never answered the request | [Registered, but not answering](#registered-but-not-answering-0198) |
 
-hbbs writes **nothing** to its log when a connection request fails — no line for
-an unknown ID, none for an offline peer, none for a key mismatch. Reading
-`/var/log/rustdesk-server/hbbs.log` after a failed connect will show you
-nothing, which is why this script exists.
+hbbs writes **nothing** to its log when a connection request fails (unknown ID,
+offline peer or key mismatch), so `/var/log/rustdesk-server/hbbs.log` shows
+nothing after a failed connect; hence this script.
 
 ### The client you're connecting from
 
@@ -37,9 +36,9 @@ The RustDesk on your own machine is asking a different rendezvous server.
 
 The Connect button opens `rustdesk://connection/new/<id>`, which Windows routes
 to whichever RustDesk is installed, using whatever server *that* client points
-at. The URI scheme has no field for a server address. A stock client — a fresh
-install, or an auto-update that replaced a configured build — asks
-`rustdesk.com`, where your IDs do not exist.
+at (the URI has no server field). A stock client — a fresh install, or an
+auto-update that replaced a configured build — asks `rustdesk.com`, where your
+IDs do not exist.
 
 **Fix:** In Rem0te, click **Connect**. It downloads a small script that installs
 RustDesk if the machine has none, points it at this server, and opens the
@@ -104,9 +103,9 @@ in `/var/log/rustdesk-server/hbbs.log`, where `<ip>` is the technician's
 machine. So a Key mismatch that starts "after a reinstall" usually means the
 technician's RustDesk was reinstalled with a bad key — most often from a
 preconfigured download the browser saved as `… (1).exe`, which before 0.19.7
-put ` (1)` into the key. Reinstalling over it did not help either: with
-RustDesk already running, launching a new installer just hands off to the
-running copy, so the old version and the old key both stayed.
+put ` (1)` into the key. Reinstalling over it does not help while RustDesk
+runs: a new installer hands off to the running copy, keeping the old version
+and key.
 
 From 0.19.8 Connect checks the installed client's version, server and key. If
 any is wrong it asks for administrator permission once, stops RustDesk,
@@ -126,12 +125,10 @@ Stage a credential rotation from the device's page, or re-run the installer.
 
 The installer's log line *RustDesk did not confirm the new password* means
 neither confirmation arrived: RustDesk did not print `Done!`, and the
-service's `RustDesk.toml` did not change. Before 0.196.3 the second check
-could never succeed (the generated script read the wrong path), so on a
-RustDesk build whose output the installer cannot capture this warning
-appeared on every install and cost about a minute of retries. If it appears
-on 0.196.3 or later, the password really may not have reached the service:
-re-run the installer, or stage a rotation.
+service's `RustDesk.toml` did not change. Before 0.196.3 it appeared on every
+install on some RustDesk builds (the script read the wrong path). On 0.196.3
+or later the password really may not have reached the service: re-run the
+installer, or stage a rotation.
 
 ---
 
@@ -231,10 +228,10 @@ session still shows *Launcher opened*.
 (Called "Status unknown" before 0.91.)
 
 Nothing confirmed or failed it within 30 minutes of the launch (or 12 hours
-after the client opened). That is the honest answer when the remote device's
-agent is older than 0.20.0 and cannot report incoming connections, or when two
-launches for the same device were open at once, so a connection could not be
-attributed to either. Complete the session yourself if you know how it went.
+after the client opened): the remote device's agent is older than 0.20.0 and
+cannot report incoming connections, or two launches for the same device were
+open at once, so a connection could not be attributed. Complete the session
+yourself if you know how it went.
 
 ## "Confirm it's you" keeps appearing
 
@@ -450,18 +447,13 @@ fires for it, because the device is still reachable.
 
 ## A signed device shows an old agent version and never updates
 
-Before 0.70.1 the console showed the release label a signed device recorded
-at its last once-a-day update check. The signed agent is built reproducibly
-and carries no version, so releases that do not change it publish the same
-binary under a new label (it was byte-identical from 0.63.0 through 0.68.3),
-and a device already running that binary records nothing new. A fleet that
-was entirely current looked like 0.64.0, 0.67.0 and 0.68.0, and automatic
-updates rightly did nothing: they compare the binary's hash with the published
-one, not the label.
-
-From 0.70.1 a signed device on the published binary shows the published
-release and *Current*, with "installed as …; the same agent" under it on the
-Agent card. If one still shows an older version **and** *update due* (or
+The signed agent is built reproducibly and carries no version, so releases
+that do not change it publish the same binary under a new label, and a device
+already running it records nothing new; automatic updates compare the
+binary's hash, not the label. Before 0.70.1 the console showed the recorded
+label, so a current fleet looked old. From 0.70.1 a signed device on the
+published binary shows the published release and *Current*, with "installed
+as …; the same agent" on the Agent card. If one still shows an older version **and** *update due* (or
 *Behind* on the Agent card), it really runs another binary: see its Agent
 card's *Automatic updates* block for why it has not been asked yet, or click
 *Check for update now*. See [updates.md](updates.md).
@@ -554,12 +546,10 @@ To recover a machine already in this state:
    case re-run the installer from an enrollment link made for that device.
 
    Since 0.19.5, accepting also adopts the RustDesk password the reinstall
-   reported with that secret. The installer sets a new password and reports it
-   once; before 0.19.5 that report was rejected and lost, so after Accept,
-   Connect sent the old password and RustDesk answered **wrong password**, with
-   no copy of the real one anywhere. A device that was accepted on an older
-   server and now refuses its password needs the installer re-run at the
-   machine, or a password set in RustDesk there.
+   reported with that secret (before, it was lost, and Connect got **wrong
+   password**). A device accepted on an older server that now refuses its
+   password needs the installer re-run at the machine, or a password set in
+   RustDesk there.
 
 ---
 
@@ -692,12 +682,11 @@ and `agent-status.json` say where the last update stopped.
 
 ### The tray icon disappeared after an update (before 0.51)
 
-Every signed update replaced `rem0te-agent.exe`, even with the same bytes, and
-the tray host leaves when its binary changes. Every session's icon then
-disappeared until the next heartbeat started a new host. From 0.51 an
-identical agent is not replaced, and a host that is replaced starts its
-successor itself. On an older agent, the icon comes back with the next
-heartbeat (within 3 minutes), or when the person signs in again.
+Before 0.51 every signed update replaced `rem0te-agent.exe`, even with the same
+bytes, and the tray host leaves when its binary changes. From 0.51 an
+identical agent is not replaced, and a replaced host starts its successor. On
+an older agent, the icon comes back with the next heartbeat (within 3
+minutes), or when the person signs in again.
 
 ## Download .msi says it cannot be built, or msiexec fails (0.65)
 

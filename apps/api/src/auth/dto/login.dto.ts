@@ -1,8 +1,22 @@
 import { IsEmail, IsString, MinLength, MaxLength, IsOptional, Length } from 'class-validator';
 
+/**
+ * The password step (0.323, §342). `username` is the sign-in name; for
+ * continuity it may also hold an existing account's email, and `email` is
+ * still accepted as the same field's old name, so scripts and suites that
+ * sign in by email keep working. One of the two is required; the service
+ * looks the value up as a username first, then as an email.
+ */
 export class LoginDto {
-  @IsEmail()
-  email!: string;
+  @IsOptional()
+  @IsString()
+  @Length(1, 254)
+  username?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 254)
+  email?: string;
 
   @IsString()
   @MinLength(1)
@@ -46,7 +60,10 @@ export class UpdateProfileDto {
   @IsOptional() @IsString() @MaxLength(100) firstName?: string;
   @IsOptional() @IsString() @MaxLength(100) lastName?: string;
   @IsOptional() @IsEmail() @MaxLength(254) email?: string;
-  // Required when `email` changes: the address is where a password reset
+  // 0.323 (§343): the sign-in name; changing it also needs currentPassword.
+  // The rule (3–150 of letters, digits, @ . + _ -) is username.ts's.
+  @IsOptional() @IsString() @MaxLength(150) username?: string;
+  // Required when `email` or `username` changes: the address is where a password reset
   // goes, so changing it is a takeover step and needs more than a session.
   @IsOptional() @IsString() @MaxLength(256) currentPassword?: string;
   @IsOptional() @IsString() @MaxLength(40) phone?: string;

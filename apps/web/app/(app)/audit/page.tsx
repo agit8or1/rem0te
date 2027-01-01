@@ -21,6 +21,7 @@ const ACTION_COLORS: Record<string, string> = {
   USER_SUSPENDED: 'bg-status-critical-soft text-status-critical',
   USER_DELETED: 'bg-status-critical-soft text-status-critical',
   USER_CAPABILITIES_UPDATED: 'bg-status-pending-soft text-status-pending',
+  USER_USERNAME_CHANGED: 'bg-status-pending-soft text-status-pending',
   ROLE_CHANGED: 'bg-status-pending-soft text-status-pending',
   BUSINESS_CREATED: 'bg-status-pending-soft text-status-pending',
   BUSINESS_UPDATED: 'bg-status-pending-soft text-status-pending',
@@ -153,7 +154,8 @@ function AuditLog() {
                 </tr>
               ) : (
                 logs.map((log) => {
-                  const actor = log.actor as { email?: string } | null;
+                  // 0.323: the actor by sign-in name, the email beside it.
+                  const actor = log.actor as { email?: string; username?: string } | null;
                   return (
                     <tr key={log.id as string} className="hover:bg-muted/30">
                       <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
@@ -163,7 +165,8 @@ function AuditLog() {
                         <ActionBadge action={log.action as string} />
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {actor?.email ?? (log.actorId ? (log.actorId as string).slice(0, 8) + '…' : '—')}
+                        {actor?.username ?? actor?.email ?? (log.actorId ? (log.actorId as string).slice(0, 8) + '…' : '—')}
+                        {actor?.username && actor.email && <span className="block text-xs text-muted-foreground">{actor.email}</span>}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {log.resource ? (

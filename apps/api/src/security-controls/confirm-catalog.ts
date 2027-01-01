@@ -37,6 +37,15 @@
  * `connect.killswitch.release`, defaults to `ask` — releasing the Agit8or
  * Connect kill switch lets traffic flow again; engaging it never asks.
  *
+ * 0.322, the owner's decision of 2026-12-30: four more ask by default on a new
+ * installation — `credential.reveal` (revealing a device password),
+ * `apikey.create`, `monitoring.eventcollect` and `temporary.activate`
+ * (activating a temporary technician grant; split from `temporary.access`,
+ * which keeps deciding a request and stays `off`). An installation upgraded
+ * to 0.322 keeps its effective behaviour: migration 0400 writes an explicit
+ * row with the value each of the four had (`off` unless a row said
+ * otherwise) wherever the installation already had users (§340).
+ *
  * ALWAYS_ASK is not configurable and never shown as a toggle: changing your
  * own password, authenticator or passkeys, the step-up itself, a
  * protected-device exception's passkey, and turning a confirmation off here.
@@ -150,7 +159,8 @@ export const CONFIRM_CATALOG = [
   { key: 'support.invitation', group: 'Devices & enrolment', label: 'Support invitations', default: 'off',
     prompt: 'make a support invitation',
     description: 'Making a single-use, expiring support invitation (0.241): a link a person with no Rem0te agent opens to send you the RustDesk ID for an attended session. Revoking one never asks.' },
-  { key: 'credential.reveal', group: 'Devices & enrolment', label: 'Device passwords', default: 'off',
+  // 0.322 (§340, the owner's decision of 2026-12-30): asks by default on a new installation.
+  { key: 'credential.reveal', group: 'Devices & enrolment', label: 'Device passwords', default: 'ask',
     prompt: 'reveal a device password',
     description: "Revealing a device's stored RustDesk password, or connecting with it." },
   // 0.162 (§153): the remote access policy and bulk rotation.
@@ -229,9 +239,9 @@ export const CONFIRM_CATALOG = [
   { key: 'monitoring.qualityrule', group: 'Monitoring & notifications', label: 'Approving alert quality rules', default: 'off',
     prompt: 'approve an alert quality rule',
     description: 'Approving a rule that suppresses, downgrades or holds back matching alerts. Rejecting or rolling one back never asks.' },
-  // 0.321 (§338; the owner's decision of 2026-12-29): changing a customer's event log collection policy. Off by
-  // default like the other monitoring keys (the owner's 0.64 "just on login"); reading the policy never asks.
-  { key: 'monitoring.eventcollect', group: 'Monitoring & notifications', label: 'Event log collection', default: 'off',
+  // 0.321 (§338; the owner's decision of 2026-12-29): changing a customer's event log collection policy; reading
+  // the policy never asks. 0.322 (§340, the owner's decision of 2026-12-30): asks by default on a new installation.
+  { key: 'monitoring.eventcollect', group: 'Monitoring & notifications', label: 'Event log collection', default: 'ask',
     prompt: 'change which event logs are collected',
     description: 'Changing a customer\'s event log collection policy (0.316): which Windows event logs and levels its devices send to Rem0te and keep, including the Security log. Reading the policy never asks.' },
 
@@ -280,7 +290,8 @@ export const CONFIRM_CATALOG = [
   { key: 'connect.killswitch.release', group: 'Integrations', label: 'Releasing the Agit8or Connect kill switch', default: 'ask',
     prompt: 'release the Agit8or Connect kill switch',
     description: 'Releasing the Agit8or Connect kill switch (0.297), which lets every connection of this organisation send and receive again and the changes queued meanwhile go out. It asks by default; it is relaxable through confirm.relax like terminal.open. Engaging the kill switch never asks.' },
-  { key: 'apikey.create', group: 'Integrations', label: 'API keys', default: 'off',
+  // 0.322 (§340, the owner's decision of 2026-12-30): asks by default on a new installation.
+  { key: 'apikey.create', group: 'Integrations', label: 'API keys', default: 'ask',
     prompt: 'create an API key',
     description: 'Creating an API key: a key keeps working after you sign out.' },
 
@@ -288,9 +299,15 @@ export const CONFIRM_CATALOG = [
   { key: 'containment.lift', group: 'Security & access', label: 'Lifting a containment pause', default: 'off',
     prompt: 'lift a containment pause',
     description: 'Lifting a pause on remote access, actions, updates or notifications. Setting one never asks.' },
-  { key: 'temporary.access', group: 'Security & access', label: 'Temporary access', default: 'off',
-    prompt: 'decide or activate temporary access',
-    description: 'Deciding or activating a temporary access request. A protected-device exception always needs a passkey.' },
+  { key: 'temporary.access', group: 'Security & access', label: 'Deciding temporary access', default: 'off',
+    prompt: 'decide a temporary access request',
+    description: 'Approving or rejecting a temporary access request. Until 0.322 this key also covered activating one; that is temporary.activate now.' },
+  // 0.322 (§340, the owner's decision of 2026-12-30): activating an approved temporary technician grant, split
+  // from temporary.access and asking by default on a new installation. A protected-device exception always
+  // needs a passkey, whatever this says.
+  { key: 'temporary.activate', group: 'Security & access', label: 'Activating temporary access', default: 'ask',
+    prompt: 'activate temporary access',
+    description: 'Activating your own approved temporary access grant (control or elevation on one device, for its approved minutes). A protected-device exception always needs a passkey. Asks by default from 0.322.' },
   { key: 'security.controls', group: 'Security & access', label: 'Security controls', default: 'off',
     prompt: 'change security controls',
     description: 'Presets, access policies, device classes, technician devices, maintenance exceptions and alert suppressions.' },

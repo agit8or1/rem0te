@@ -866,7 +866,7 @@ async function signIn(ctx, email, label, theme) {
   check(self.some((p) => p.kind === 'console') && self.some((p) => p.kind === 'uncaught'), `${label}: a console error and an uncaught exception are both caught`, fmtProblems(self));
   await themeCheck(page, theme, `${label} sign-in page`);
   await noSideScroll(page, `${label} sign-in page`);
-  await page.fill('input[type=email]', email);
+  await page.fill('#username', email);
   await page.fill('input[type=password]', PW);
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 30_000 }), page.click('button[type=submit]')]);
   await hydrated(page);
@@ -9206,7 +9206,7 @@ async function mfaEnrolUi(browser, vp, theme, label) {
       check(found.length === 0, `${label}: axe finds nothing on /mfa (${what})`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
     };
     await go(page, '/login');
-    await page.fill('input[type=email]', email);
+    await page.fill('#username', email);
     await page.fill('input[type=password]', PW);
     await Promise.all([page.waitForURL((x) => x.pathname === '/mfa', { timeout: 30_000 }), page.click('button[type=submit]')]);
     await page.getByTestId('mfa-enrol').waitFor({ timeout: 15_000 });
@@ -9246,7 +9246,7 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     await page.goto('about:blank');
     await ctx.clearCookies();
     await go(page, '/login');
-    await page.fill('input[type=email]', email);
+    await page.fill('#username', email);
     await page.fill('input[type=password]', PW);
     await Promise.all([page.waitForURL((x) => x.pathname === '/mfa', { timeout: 30_000 }), page.click('button[type=submit]')]);
     await page.locator('#code').waitFor({ timeout: 15_000 });

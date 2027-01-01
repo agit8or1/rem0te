@@ -86,6 +86,24 @@ required `check` job and `.github/workflows/dev-status.yml`) and fails when the
 roadmap or a generated figure is out of date or inconsistent. The
 reconciliation report is in the job summary.
 
+## Every feature carries a security contract (0.324, §344)
+
+Every new feature, route, job, agent action, outbound call or stored secret
+defines its authorization, input contract, side effects, failure behaviour,
+secret handling and tests in its pull request, using
+[`docs/feature-security-contract.md`](docs/feature-security-contract.md)
+(the approved interfaces, test commands, decision rules and exception
+process are there) and the *Security contract* section of
+[`.github/pull_request_template.md`](.github/pull_request_template.md).
+Code you generate gets exactly the same contract, tests, scanners and
+review as code a person writes. Exceptions go in `.scan-exceptions.json`
+with justification, evidence, scope, owner and review date (§219); never
+edit a check to make a change pass. When you add, move or remove a tracked
+file, run `node scripts/security-file-inventory.mjs` and commit
+`security/file-inventory.json` (§347); `node scripts/gen-security-matrix.mjs
+--check` (§346) must pass. Keep private paths, hosts, findings and provider
+details out of public files.
+
 ## Getting a change onto `main`
 
 `main` is protected: no direct pushes, and `check`, `audit` and `installer`

@@ -73,7 +73,7 @@ export function likePatterns(q: string) {
 
 /**
  * Words of a person's search: "jane doe" finds Jane Doe. Each word must match
- * the first name, last name or email. At most five words, so a long query
+ * the first name, last name, username (0.323) or email. At most five words, so a long query
  * cannot become a large OR.
  */
 export function nameWords(q: string): string[] {

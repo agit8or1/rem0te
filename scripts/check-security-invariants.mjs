@@ -1450,7 +1450,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /export const SEARCH_RATE_LIMIT = (\d+);/.test(ctl) && Number(/SEARCH_RATE_LIMIT = (\d+)/.exec(ctl)?.[1]) <= 120
       && /@Controller\('search'\)\s*@UseGuards\(JwtAuthGuard\)/.test(ctl) && /parseSearchQuery\(q\)/.test(ctl)
       && ![svc, ctl].some((s) => /AuditService|audit\.|Logger|console\./.test(s))
-      && /const logged = SEARCH_PATH\.test\(request\.path \?\? ''\) \? request\.path : request\.url;/.test(filt) && /\$\{request\.method\} \$\{logged\} →/.test(filt),
+      // 0.325.4 (§351): every 5xx log line and error body drops its query string now, the search's among them.
+      && /const where = loggablePath\(request\.originalUrl \?\? request\.url\);/.test(filt) && /\$\{loggablePath\(request\.method\)\} \$\{where\} →/.test(filt) && /path: where,/.test(filt),
     'GET /search only, @RateLimit ≤ 120/min, JWT, parsed q; no audit or logger in search; the 5xx log line drops its query string');
   const others = walk('apps/api/src').filter((f) => /controller\.ts$/.test(f) && f !== 'apps/api/src/search/search.controller.ts')
     .filter((f) => /@Get\(\s*'[^']*\bsearch\b[^']*'\s*\)/.test(read(f)));
@@ -2121,7 +2122,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if \(!PEER_ID_RE\.test\(rustdeskId\)\) return null;/.test(snap),
     'the SQL must refuse non-digit IDs and both the parser and the lookup must apply PEER_ID_RE');
   check('the heartbeat asks hbbs registration only through the shared snapshot',
-    (en.match(/'sqlite3'/g) ?? []).length === 1
+    (en.match(/\brunFixed\(SQLITE3_PATH, /g) ?? []).length === 1 && !/'sqlite3'|child_process/.test(en)
       && /async peerRegisteredWithHbbs\(rustdeskId: string\): Promise<boolean \| null> \{\s*\n\s*return this\.hbbsPeers\.has\(rustdeskId\);\s*\n\s*\}/.test(en)
       && /\[`file:\$\{dbPath\}\?mode=ro`, PEER_SNAPSHOT_SQL\]/.test(en),
     'one sqlite3 call in enrollment.service.ts, read-only, running PEER_SNAPSHOT_SQL, and peerRegisteredWithHbbs delegating to it');
@@ -4601,7 +4602,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if \(n > INDEX_MAX_MSIX_BYTES\)/.test(ixs) && /export const INDEX_MAX_MSIX_BYTES = 32 \* 1024 \* 1024;/.test(ix) && /inflateRawSync\(raw, \{ maxOutputLength: maxOut \}\)/.test(ix),
     'WingetIndexService.fetchMsix must stay one bounded GET of WINGET_INDEX_URL');
   check('index: read by the sqlite3 tool, read-only, an argument array, only the two fixed queries',
-    /execFileAsync\('sqlite3', \['-readonly', '-json', `file:\$\{file\}\?mode=ro`, sql\]/.test(ixs) && !/\bexec\(|spawn\(|shell: true|execSync|spawnSync/.test(ixs)
+    /execFileAsync\(SQLITE3_PATH, \['-readonly', '-json', `file:\$\{file\}\?mode=ro`, sql\], \{ shell: false, cwd: '\/', env: \{ \.\.\.FIXED_EXEC_ENV \}, timeout: 30_000, killSignal: 'SIGKILL',/.test(ixs) && !/\bexec\(|spawn\(|shell: true|execSync|spawnSync/.test(ixs)
       && [...ixs.matchAll(/this\.query\(file, ([A-Z_]+)\)/g)].map((x) => x[1]).sort().join() === 'INDEX_ROWS_SQL,INDEX_SCHEMA_SQL' && (ixs.match(/this\.query\(/g) ?? []).length === 2,
     'only INDEX_SCHEMA_SQL and INDEX_ROWS_SQL, through execFile');
   check('index: an id that could not be a plan\'s packageId is never stored',
@@ -4887,10 +4888,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // name authority, operational-access grants and Permissions changes).
   // 0.297 (§304): a fifth, connect.killswitch.release, at the owner's decision (2026-12-24): releasing the
   // Agit8or Connect kill switch reopens every connection of the tenant; engaging it never asks.
-  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270), connect.pair (0.271) and connect.killswitch.release (0.297), ask',
+  // 0.322 (§340): four more at the owner's decision of 2026-12-30, on a new installation: credential.reveal,
+  // monitoring.eventcollect, apikey.create and temporary.activate (activation, split from temporary.access).
+  // An upgraded installation keeps its effective values through migration 0400 (checked by §340).
+  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270), connect.pair (0.271), connect.killswitch.release (0.297), and credential.reveal, monitoring.eventcollect, apikey.create and temporary.activate (0.322), ask',
     !/^import /m.test(cat) && KEYS.length >= 30 && new Set(KEYS).size === KEYS.length
-      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 5 && (catBody.match(/default: 'ask'/g) ?? []).length === 5
-      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair', 'connect.killswitch.release']),
+      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 9 && (catBody.match(/default: 'ask'/g) ?? []).length === 9
+      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'credential.reveal', 'terminal.open', 'network.allowlist', 'monitoring.eventcollect', 'connect.pair', 'connect.killswitch.release', 'apikey.create', 'temporary.activate']),
     `confirm-catalog.ts: ${KEYS.length} keys; ask by default: ${JSON.stringify(ASK_DEFAULTS)}`);
   check('confirm: the always-ask set is exactly passkey.manage, fresh.auth.passkey, confirm.relax, and none is in the catalog',
     JSON.stringify(ALWAYS) === JSON.stringify(['passkey.manage', 'fresh.auth.passkey', 'confirm.relax']) && ALWAYS.every((k) => !KEYS.includes(k)),
@@ -4989,7 +4993,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'script-run/script-run.service.ts': ['scripts.direct'],
     'security-controls/confirm-policy.service.ts': ['confirm.relax'],
     'security-controls/security-controls.controller.ts': ['containment.lift', 'security.controls', 'security.trust', 'temporary.access'],
-    'security-controls/temporary-access.service.ts': ['temporary.access'],
+    // 0.322 (§340): activation names its own key, split from temporary.access (deciding, in the controller).
+    'security-controls/temporary-access.service.ts': ['temporary.activate'],
     'software/software.service.ts': ['software.catalog'],
     // 0.264 (§267): saving a customer's third-party patching setting (the sweep moves its catalog entries under it).
     'third-party-patching/third-party-patching.service.ts': ['software.catalog'],
@@ -25669,8 +25674,9 @@ function literalDispatch(source, paths) {
   const set = svc.slice(svc.indexOf('  async setPolicy('), svc.indexOf('\n  }\n', svc.indexOf('  async setPolicy(')));
   const get = svc.slice(svc.indexOf('  async getPolicy('), svc.indexOf('\n  }\n', svc.indexOf('  async getPolicy(')));
   const at = ['await this.acl.assertBusinessInScope(actor, input.customerId);', 'this.assertMayConfigure(actor, b.id);', "assertFresh(freshMethod, { action: 'monitoring.eventcollect',", 'await this.prisma.$transaction('].map((x) => set.indexOf(x));
-  check('§338: the key is in the catalog (Monitoring & notifications, off by default like the other monitoring keys); the change asks it after scope and reach, before the transaction; the read never asks',
-    /\{ key: 'monitoring\.eventcollect', group: 'Monitoring & notifications', label: 'Event log collection', default: 'off',/.test(cat)
+  // 0.322 (§340, the owner's decision of 2026-12-30): the key asks by default on a new installation (it was off in 0.321).
+  check('§338: the key is in the catalog (Monitoring & notifications; ask by default from 0.322, §340); the change asks it after scope and reach, before the transaction; the read never asks',
+    /\{ key: 'monitoring\.eventcollect', group: 'Monitoring & notifications', label: 'Event log collection', default: 'ask',/.test(cat)
       && at.every((i, n) => i > 0 && (n === 0 || i > at[n - 1])) && get.length > 50 && !/assertFresh/.test(get)
       && /@StepUp\('monitoring\.eventcollect'\)\s*@Put\(\)\s*@RequireCapability\(CAP\.COMPUTERS_EVENT_LOGS\)\s*@RateLimit\(10\)\s*async set\(@Actor\(\) actor: ActorContext, @Body\(\) body: unknown, @Req\(\) req: Request\) \{\s*return \{ success: true, data: await this\.svc\.setPolicy\(actor, body, this\.fresh\(req\)\) \};/.test(ctl)
       && /@NoStepUp\(\)\s*@NoSignedApproval\(\)\s*@ObjectScope\('customer', 'filtered'\)\s*@Controller\('event-logs\/collection'\)/.test(ctl) && (ctl.match(/@StepUp\(/g) ?? []).length === 1,
@@ -25682,6 +25688,491 @@ function literalDispatch(source, paths) {
       && md.includes('§338 (0.321)') && md.slice(md.indexOf('§338 (0.321)'), md.indexOf('§338 (0.321)') + 2500).includes("owner's decision of 2026-12-29"),
     'e2e-event-log-collection.mjs / docs');
   console.log('\n§338 Event log collection policy changes ask for a fresh confirmation; reading never does (0.321)');
+}
+
+{
+  // §340 (0.322): "Confirm it is you" asks by default on a new installation for four functions, the owner's
+  // decision of 2026-12-30: revealing a device password (credential.reveal), creating an API key (apikey.create),
+  // changing a customer's event-collection policy (monitoring.eventcollect) and activating a temporary technician
+  // grant (temporary.activate, split from temporary.access, which keeps deciding and stays off). An upgraded
+  // installation keeps its effective behaviour: migration 0400 writes each key's previous value where users exist.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
+  const FOUR = ['credential.reveal', 'monitoring.eventcollect', 'apikey.create', 'temporary.activate'];
+  const entry = (k) => (cat.match(new RegExp(`\\{ key: '${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}', group: '[^']+', label: '[^']+', default: '(ask|off)',`)) ?? [])[1];
+  check('§340: the four ask by default; deciding temporary access (temporary.access) stays off',
+    FOUR.every((k) => entry(k) === 'ask') && entry('temporary.access') === 'off',
+    `confirm-catalog.ts: ${JSON.stringify(Object.fromEntries([...FOUR, 'temporary.access'].map((k) => [k, entry(k)])))}`);
+  const ctl = strip(read('apps/api/src/security-controls/security-controls.controller.ts'));
+  const svc = read('apps/api/src/security-controls/temporary-access.service.ts');
+  const act = svc.slice(svc.indexOf('  async activate('), svc.indexOf('\n  }\n', svc.indexOf('  async activate(')));
+  check('§340: activation declares and asserts temporary.activate (a protected-device exception still needs a passkey); deciding still asks temporary.access',
+    /@StepUp\('fresh\.auth\.passkey', 'temporary\.activate'\)\s*@ObjectScope\('endpoint', 'owner'\)\s*@Post\('temporary-access\/:id\/activate'\)/.test(ctl)
+      && /@StepUp\('temporary\.access'\)\s*@ObjectScope\('owner'\)\s*@Post\('temporary-access\/:id\/decision'\)[\s\S]{0,300}this\.requireFresh\(req, 'temporary\.access'\);/.test(ctl)
+      && /assertFresh\(freshMethod, \{ action: 'temporary\.activate', phishingResistant: row\.mode === 'PROTECTED_EXCEPTION' \}\);/.test(act)
+      && !/'temporary\.access'/.test(act),
+    'security-controls.controller.ts / temporary-access.service.ts activate');
+  const mig = read('apps/api/prisma/migrations/0400_confirm_defaults_upgrade/migration.sql').replace(/^--.*$/gm, '');
+  check('§340: 0400 writes the four\'s previous values only where users exist, never over a saved row, and never writes ask except as temporary.access said',
+    /unnest\(ARRAY\['credential\.reveal', 'apikey\.create', 'monitoring\.eventcollect'\]\) AS k\s*WHERE EXISTS \(SELECT 1 FROM "User"\)\s*ON CONFLICT \("key"\) DO NOTHING;/.test(mig)
+      && /SELECT 'temporary\.activate',\s*COALESCE\(\(SELECT CASE WHEN "value" = 'off' THEN 'off' ELSE 'ask' END FROM "ConfirmPolicy" WHERE "key" = 'temporary\.access'\), 'off'\),\s*CURRENT_TIMESTAMP\s*WHERE EXISTS \(SELECT 1 FROM "User"\)\s*ON CONFLICT \("key"\) DO NOTHING;/.test(mig)
+      && (mig.match(/INSERT INTO/g) ?? []).length === 2 && !/\b(UPDATE|DELETE|DROP|ALTER|TRUNCATE)\b/.test(mig),
+    'migrations/0400_confirm_defaults_upgrade/migration.sql');
+  const unit = read('apps/api/scripts/unit-confirm-policy.mjs');
+  const e2e = read('apps/api/scripts/e2e-confirm-policy.mjs');
+  const ci = read('.github/workflows/ci.yml');
+  const runE2e = read('scripts/run-e2e.sh');
+  check('§340: fresh install and upgrade are tested apart (unit: resolution with no rows and with 0400\'s rows; e2e: the HTTP defaults on no rows, and 0400 run in a rolled-back throwaway schema with and without users), and CI runs both',
+    /0\.322: with no rows, revealing a password/.test(unit) && /0\.322: an upgraded installation's 'off' rows/.test(unit)
+      && /0\.322 fresh install: a stale API key creation asks/.test(e2e) && /async function migration0400\(\)/.test(e2e) && /throw ROLLBACK;/.test(e2e)
+      && /SET LOCAL search_path TO/.test(e2e) && /fresh install \(no users\): 0400 writes no row/.test(e2e) && /upgrade with saved choices/.test(e2e)
+      && /node apps\/api\/scripts\/unit-confirm-policy\.mjs/.test(ci) && /\bconfirm-policy\b/.test(runE2e),
+    'unit-confirm-policy.mjs / e2e-confirm-policy.mjs / ci.yml / run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  const signIn = read('docs/sign-in.md').replace(/\s+/g, ' ');
+  const cl = read('CHANGELOG.md');
+  const sec322 = cl.slice(cl.indexOf('## [0.322.0]'), cl.indexOf('\n## [', cl.indexOf('## [0.322.0]') + 5));
+  check('§340: the paragraph cites the owner; the step-up page and 0.322\'s changelog carry the upgrade note',
+    md.includes('§340 (0.322)') && md.slice(md.indexOf('§340 (0.322)'), md.indexOf('§340 (0.322)') + 3000).includes("owner's decision of 2026-12-30")
+      && /From 0\.322 a new installation asks for four more/.test(signIn) && /Upgrading to 0\.322/.test(signIn)
+      && /### Upgrade notes/.test(sec322) && /0400/.test(sec322),
+    'docs/security-invariants.md / docs/sign-in.md / CHANGELOG.md');
+  console.log('\n§340 Confirm it is you asks by default for four functions on a new installation; an upgrade keeps its values (0.322)');
+}
+
+{
+  // §341 (0.322): the owner's public commitments of 2026-12-30, word for word, as owner policy statements with
+  // honest status; and release preparation that never publishes (release-notes.mjs, docs/release-publishing.md).
+  const WORDS = {
+    'commitment.no-backdoor': 'Rem0te contains no intentional backdoor or hidden administrative access.',
+    'commitment.no-telemetry': 'Rem0te sends no telemetry or usage data to the project.',
+    'commitment.no-customer-data-sale': 'The project does not collect or sell customer data.',
+    'commitment.security-advisories': 'Fixed vulnerabilities are published as GitHub Security Advisories.',
+  };
+  const secMd = read('.github/SECURITY.md');
+  const commit = secMd.slice(secMd.indexOf('## Commitments'), secMd.indexOf('\n## ', secMd.indexOf('## Commitments') + 5));
+  const tr = read('docs/security-transparency.md');
+  check('§341: SECURITY.md\'s Commitments section and the transparency page carry the four approved sentences word for word, as the owner\'s policy statements',
+    commit.length > 200 && Object.values(WORDS).every((w) => commit.includes(`**${w}**`) && tr.includes(`"${w}"`))
+      && /owner's\s+policy statements/.test(commit) && /2026-12-30/.test(commit),
+    '.github/SECURITY.md / docs/security-transparency.md');
+  const inputs = JSON.parse(read('security/trust-inputs.json'));
+  const claim = (id) => inputs.claims.find((c) => c.id === id);
+  const FULL = /^https:\/\/github\.com\/agit8or1\/rem0te\/blob\/[0-9a-f]{40}\//;
+  check('§341: each commitment is a trust claim quoting its approved sentence, its method naming the owner\'s statement, never verified',
+    Object.entries(WORDS).every(([id, w]) => { const c = claim(id); return c && c.summary.includes(`"${w}"`) && /^Owner's (policy|process) statement/.test(c.method) && c.status !== 'verified'; }),
+    'security/trust-inputs.json');
+  const tel = claim('commitment.no-telemetry') ?? { evidence: [], limitations: '' };
+  check('§341: "no telemetry" is bound to check-outbound and the outbound inventory at a full commit, and its limits name the build covered and the missing network observation',
+    tel.evidence.some((u) => FULL.test(u) && u.endsWith('/scripts/check-outbound.mjs')) && tel.evidence.some((u) => FULL.test(u) && u.endsWith('/security/outbound-inventory.json'))
+      && /bounded to the build it covers/.test(tel.limitations) && /No isolated network observation/.test(tel.limitations) && /^[0-9a-f]{40}$/.test(tel.commit ?? ''),
+    'commitment.no-telemetry');
+  const adv = claim('commitment.security-advisories') ?? { evidence: [] };
+  check('§341: the advisories commitment is a process statement and is not verified until a published advisory is its evidence',
+    adv.status !== 'verified' || adv.evidence.some((u) => /^https:\/\/github\.com\/agit8or1\/rem0te\/security\/advisories\/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$/.test(u)),
+    `status ${adv.status}`);
+  // Release preparation never publishes.
+  const notes = read('scripts/release-notes.mjs').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const bundle = read('apps/web/scripts/gen-docs-bundle.mjs');
+  const pub = read('docs/release-publishing.md');
+  const ci = read('.github/workflows/ci.yml');
+  const walkAny = (d, out = []) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (n === 'node_modules' || n === 'fixtures') continue; if (statSync(join(ROOT, r)).isDirectory()) walkAny(r, out); else out.push(r); } return out; };
+  const tools = [...walkAny('scripts'), ...walkAny('apps/api/scripts'), ...walkAny('apps/web/scripts'), ...walkAny('.github/workflows'), ...walkAny('deploy')]
+    .filter((f) => /\.(mjs|js|ts|sh|ya?ml|py)$/.test(f) && /gh (release (create|edit|delete)|workflow run)\b/.test(read(f).replace(/^\s*(#|\/\/).*$/gm, '')));
+  check('§341: release-notes.mjs is offline (no child_process, network or clock) and CI runs its fixture test; no tool or workflow creates, edits, deletes or dispatches a release',
+    !/child_process|node:https?|fetch\(|Date\.now|new Date\(/.test(notes) && /node scripts\/unit-release-notes\.mjs/.test(ci) && tools.length === 0,
+    `scripts/release-notes.mjs / ci.yml; release-mutating: ${tools.join(', ') || 'none'}`);
+  check('§341: docs/release-publishing.md is a maintainer page (NOT_IN_APP) that publishes only from main after the stack merges, and says the owner presses publish',
+    /'release-publishing\.md',/.test(bundle) && /A release comes from `main`, after the stack has merged\./.test(pub) && /The owner publishes releases; nothing else does\./.test(pub)
+      && /gh attestation verify/.test(pub) && /## 6\. The stale drafts/.test(pub),
+    'gen-docs-bundle.mjs / docs/release-publishing.md');
+  const md = read('docs/security-invariants.md');
+  check('§341: the paragraph cites the owner', md.includes('§341 (0.322)') && md.slice(md.indexOf('§341 (0.322)'), md.indexOf('§341 (0.322)') + 3000).includes("owner's decision of 2026-12-30"), 'docs/security-invariants.md');
+  console.log('\n§341 Public commitments as the owner\'s statements with bounded evidence; release preparation never publishes (0.322)');
+}
+
+{
+  // §342 (0.323): sign-in by username (sec.username-sign-in), the owner's request of 2026-12-30.
+  // LoginDto's field changed (username, and email as its old name) — disclosed in the paragraph.
+  const fnOf = (src, sig) => { const i = src.indexOf(sig); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+  const dto = read('apps/api/src/auth/dto/login.dto.ts');
+  const loginDto = dto.slice(dto.indexOf('export class LoginDto {'), dto.indexOf('export class VerifyMfaDto'));
+  const auth = read('apps/api/src/auth/auth.service.ts');
+  const login = fnOf(auth, '  async login(');
+  const un = read('apps/api/src/auth/username.ts');
+  const ctl = read('apps/api/src/auth/auth.controller.ts');
+  check('§342: LoginDto takes username, and email as its old name, both optional strings of 1–254 with no @IsEmail',
+    /@IsOptional\(\)\s*@IsString\(\)\s*@Length\(1, 254\)\s*username\?: string;/.test(loginDto) && /@IsOptional\(\)\s*@IsString\(\)\s*@Length\(1, 254\)\s*email\?: string;/.test(loginDto)
+      && !/IsEmail/.test(loginDto) && /@MinLength\(1\)\s*password!: string;/.test(loginDto), 'login.dto.ts LoginDto');
+  check('§342: login looks the value up as a username first, then an email; an unknown one costs an argon2 verify and gets the wrong password\'s answer',
+    /const identifier = signInIdentifier\(dto\);/.test(login) && /const user = await this\.signInAccount\(identifier\);/.test(login)
+      && /return \(await this\.prisma\.user\.findUnique\(\{ where: \{ username: identifier \}, include \}\)\)\s*\?\? this\.prisma\.user\.findUnique\(\{ where: \{ email: identifier \}, include \}\);/.test(auth)
+      && /if \(!user\) \{[\s\S]{0,250}await argon2\.verify\(UNKNOWN_ACCOUNT_HASH, dto\.password\)\.catch\(\(\) => false\);[\s\S]{0,200}reason: 'user_not_found' \} \}\);\s*throw new UnauthorizedException\('Invalid credentials'\);/.test(login)
+      && /reason: 'invalid_password' \} \}\);\s*await this\.recordLoginFailure\(user\.id, ip\);\s*throw new UnauthorizedException\('Invalid credentials'\);/.test(login)
+      && login.indexOf('const locked = await this.lockedFor(user.id);') > 0 && login.indexOf("assertLocalSignInAllowed(user, 'password', ip)") > login.indexOf('argon2.verify(user.passwordHash'),
+    'auth.service.ts login / signInAccount');
+  check('§342: the dummy hash is argon2id with the API\'s parameters; the identifier is trimmed and lowercased; the route is still rate limited',
+    /export const UNKNOWN_ACCOUNT_HASH = '\$argon2id\$v=19\$m=65536,t=3,p=4\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+';/.test(un)
+      && /return raw\.trim\(\)\.toLowerCase\(\);/.test(un) && /@Post\('login'\)\s*@HttpCode\(HttpStatus\.OK\)\s*@RateLimit\(10\)\s*async login\(/.test(ctl), 'username.ts / auth.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0410_user_username/migration.sql');
+  check('§342: 0410 backfills deterministically, then NOT NULL, unique, the CHECK and the insert trigger',
+    /FOR r IN SELECT "id", "email" FROM "User" ORDER BY "createdAt", "id" LOOP/.test(mig) && mig.indexOf('DO $$') < mig.indexOf('SET NOT NULL')
+      && /CREATE UNIQUE INDEX "User_username_key" ON "User"\("username"\);/.test(mig) && mig.includes(`CHECK ("username" ~ '^[a-z0-9@.+_-]{3,150}$')`)
+      && /CREATE TRIGGER "User_username_default" BEFORE INSERT ON "User"/.test(mig) && !/random|DELETE FROM|DROP /i.test(mig.replace(/^--.*$/gm, '')), '0410_user_username');
+  const page = read('apps/web/app/(auth)/login/page.tsx');
+  check('§342: the sign-in page asks for "Username" (autocomplete=username) and posts username',
+    /<Label htmlFor="username">Username<\/Label>/.test(page) && /autoComplete="username"/.test(page) && !/type="email"/.test(page)
+      && /api\.post\('\/auth\/login', \{ username, password \}\)/.test(read('apps/web/lib/api-client.ts')), 'login/page.tsx / api-client.ts');
+  const md = read('docs/security-invariants.md');
+  const para = md.slice(md.indexOf('§342 (0.323)'), md.indexOf('§342 (0.323)') + 3600);
+  check('§342: CI runs the unit suite and run-e2e.sh both e2e suites; the paragraph cites the owner and discloses the DTO change',
+    /run: node apps\/api\/scripts\/unit-username\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\busername-sign-in username-upgrade\b/.test(read('scripts/run-e2e.sh'))
+      && para.includes("the owner's\nrequest of 2026-12-30") && para.includes("**The login DTO's field changed,\nand this paragraph discloses it**"), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§342 Sign-in by username, the email still accepted; the lockout, rate limit and enumeration guard unchanged (0.323)');
+}
+
+{
+  // §343 (0.323): changing a username — your own with your password; anyone's by a Platform Admin with a fresh confirmation; the server CLI.
+  const fnOf = (src, sig) => { const i = src.indexOf(sig); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+  const uc = read('apps/api/src/users/users.controller.ts');
+  const us = read('apps/api/src/users/users.service.ts');
+  const set = fnOf(us, '  async setUsername(');
+  const auth = read('apps/api/src/auth/auth.service.ts');
+  const prof = fnOf(auth, '  async updateProfile(');
+  const store = read('apps/api/src/auth/username-store.ts');
+  const cli = read('apps/api/src/cli/set-username.ts');
+  check('§343: a Platform Admin\'s change asks permissions.change before the service, which asserts Platform Admin first, checks the rule and uniqueness, and audits',
+    /@StepUp\('permissions\.change'\)\s*@ObjectScope\('platform'\)\s*@Patch\(':userId\/username'\)\s*async setUsername\([\s\S]{0,250}\) \{\s*await this\.stepUp\.assert\(req, 'permissions\.change'\);\s*return \{ success: true, data: await this\.usersService\.setUsername\(actor, userId, dto\.username\) \};/.test(uc)
+      && uc.indexOf("@Patch(':userId/username')") < uc.indexOf("@Patch(':userId')")
+      && /^\s*this\.acl\.assertPlatformAdmin\(actor\);/.test(set.slice(set.indexOf('{') + 1)) && /usernameRefusal\(raw\)/.test(set)
+      && /await assertUsernameFree\(this\.prisma, to, userId\);/.test(set) && /action: 'USER_USERNAME_CHANGED', resource: 'user', resourceId: userId,\s*meta: \{ from: user\.username, to, byAdmin: true \},/.test(set),
+    'users.controller.ts / users.service.ts setUsername');
+  check('§343: your own change takes your current password (argon2), the rule and uniqueness, and is audited',
+    /if \(current && to !== current\.username\) \{\s*const ok = !!currentPassword && !!current\.passwordHash && !current\.passwordHash\.startsWith\('!'\)\s*&& await argon2\.verify\(current\.passwordHash, currentPassword\)\.catch\(\(\) => false\);\s*if \(!ok\) throw new BadRequestException\('Enter your current password to change your username'\);\s*await assertUsernameFree\(this\.prisma, to, userId\);/.test(prof)
+      && /action: 'USER_USERNAME_CHANGED', resource: 'user', resourceId: userId, meta: \{ self: true, from: usernameChange\.from, to: usernameChange\.to \}/.test(prof)
+      && /where: \{ username: data\.email\.toLowerCase\(\), NOT: \{ id: userId \} \}/.test(prof)
+      && /where: \{ username: data\.email\.toLowerCase\(\), NOT: \{ id: userId \} \}/.test(fnOf(us, '  async updateProfile(')),
+    'auth.service.ts updateProfile / users.service.ts updateProfile');
+  check('§343: a name is free only when no other account holds it as a username or an email; the unique index\'s refusal is USERNAME_TAKEN',
+    /where: \{ OR: \[\{ username \}, \{ email: username \}\], \.\.\.notSelf \}/.test(store) && /e\.code === 'P2002'/.test(store) && /code: 'USERNAME_TAKEN'/.test(store), 'username-store.ts');
+  check('§343: set-username is a dry run without --yes, refuses the rule, a taken name and another\'s email, writes the name and its audit row in one transaction, and sets no password',
+    /const apply = argv\.includes\('--yes'\);/.test(cli) && /if \(!apply\) \{ console\.log\('\\nDry run\. Add --yes to apply\.'\); return 0; \}/.test(cli)
+      && /const refusal = usernameRefusal\(raw\);/.test(cli) && /where: \{ OR: \[\{ username \}, \{ email: username \}\], NOT: \{ id: user\.id \} \}/.test(cli)
+      && /await db\.\$transaction\(async \(tx\) => \{\s*await tx\.user\.update\(\{ where: \{ id: user\.id \}, data: \{ username \} \}\);\s*await tx\.activityLog\.create\(\{[\s\S]{0,120}action: 'USER_USERNAME_CHANGED', resource: 'user', resourceId: user\.id, actorAgent: 'set-username',/.test(cli)
+      && !/argon2|passwordHash|sessionsValidAfter/.test(cli.replace(/\/\*[\s\S]*?\*\//g, '')), 'cli/set-username.ts');
+  const seed = read('apps/api/prisma/seed.ts');
+  check('§343: the seed names a new first administrator admin (SEED_ADMIN_USERNAME), only on create',
+    /const wantedUsername = normalizeUsername\(process\.env\.SEED_ADMIN_USERNAME\?\.trim\(\) \|\| 'admin'\);/.test(seed) && /update: \{\},\s*create: \{\s*email: adminEmail,\s*\.\.\.\(usernameTaken \? \{\} : \{ username: wantedUsername \}\),/.test(seed), 'prisma/seed.ts');
+  const e2e = read('apps/api/scripts/e2e-username-sign-in.mjs');
+  const md = read('docs/security-invariants.md');
+  check('§343: the e2e proves it with every key asking; the paragraph cites the owner',
+    /await confirmEverythingAsks\(prisma\);/.test(e2e) && /code\(r\) === 'STEP_UP_REQUIRED'/.test(e2e) && /'permissions\.change'/.test(e2e) && /a Business User, even confirmed, is refused/.test(e2e)
+      && md.includes('§343 (0.323)') && md.slice(md.indexOf('§343 (0.323)'), md.indexOf('§343 (0.323)') + 400).includes("owner's request of 2026-12-30"),
+    'e2e-username-sign-in.mjs / docs');
+  console.log('\n§343 Usernames change with your password, or by a Platform Admin with a fresh confirmation, or by the audited server command (0.323)');
+}
+
+{
+  // §344 (0.324, sec.feature-security-contract): every feature carries a security contract. The
+  // template and the pull request template exist, carry every heading, and are referenced from the
+  // four instruction files; the template page is not bundled; no private path in any of them.
+  const tpl = existsSync(join(ROOT, 'docs/feature-security-contract.md')) ? read('docs/feature-security-contract.md') : '';
+  const pr = existsSync(join(ROOT, '.github/pull_request_template.md')) ? read('.github/pull_request_template.md') : '';
+  const heads = ['Authorization', 'Input contract', 'Side effects', 'Failure behaviour', 'Secret handling', 'Tests'];
+  check('§344: docs/feature-security-contract.md carries the contract (authorization, input, side effects, failure, secrets, tests, exceptions), the approved interfaces, test commands, decision rules and exception process, and holds generated and AI-edited code to it',
+    heads.every((h) => tpl.includes(`**${h}.**`)) && tpl.includes('**Exceptions.**') && ['## Approved interfaces', '## Test commands', '## Decision rules', '## Exceptions'].every((h) => tpl.includes(`\n${h}\n`))
+      && tpl.includes('.scan-exceptions.json') && /generated by a tool or edited by an AI agent/.test(tpl.replace(/\s+/g, ' ')),
+    'docs/feature-security-contract.md');
+  check('§344: .github/pull_request_template.md has the Security contract section with every field, and links the template',
+    pr.includes('\n## Security contract\n') && heads.every((h) => new RegExp(`- \\*\\*${h}[^*]*:\\*\\*`).test(pr)) && /- \*\*Exceptions[^*]*:\*\*/.test(pr) && pr.includes('docs/feature-security-contract.md'),
+    '.github/pull_request_template.md');
+  const refs = { 'CLAUDE.md': ['docs/feature-security-contract.md', '.github/pull_request_template.md'], 'AGENTS.md': ['docs/feature-security-contract.md', '.github/pull_request_template.md'], 'CONTRIBUTING.md': ['docs/feature-security-contract.md', 'pull request template'], '.github/SECURITY.md': ['../docs/feature-security-contract.md', 'pull_request_template.md'] };
+  const missing = Object.entries(refs).flatMap(([f, need]) => need.filter((n) => !read(f).includes(n)).map((n) => `${f} → ${n}`));
+  check('§344: CLAUDE.md, AGENTS.md, CONTRIBUTING.md and .github/SECURITY.md reference the contract and the pull request template', missing.length === 0, missing.join('; ') || 'instruction files');
+  const priv = ['docs/feature-security-contract.md', '.github/pull_request_template.md', 'CLAUDE.md', 'AGENTS.md', 'CONTRIBUTING.md', '.github/SECURITY.md'].filter((f) => /\/home\/|rem0te-briefs|claude-1000|\/tmp\/claude/.test(existsSync(join(ROOT, f)) ? read(f) : ''));
+  check('§344: the template page is not bundled (NOT_IN_APP), and none of the six files names a private path',
+    /\n  'feature-security-contract\.md',\n/.test(read('apps/web/scripts/gen-docs-bundle.mjs')) && priv.length === 0 && read('docs/security-invariants.md').includes('§344 (0.324)'),
+    priv.join(', ') || 'gen-docs-bundle.mjs NOT_IN_APP');
+  console.log('\n§344 Every feature carries a security contract: template, pull request section, referenced from the instructions (0.324)');
+}
+
+{
+  // §345 (0.324, sec.release-decision): the release decision record. Evidence only through overlayRun
+  // or this ci.yml run's needs; never allowed from anything but pass; bound to commit, policy, lockfiles
+  // and artifact; --verify refuses replay; advisory in CI with no new permission and no secret.
+  const rd = read('scripts/release-decision.mjs');
+  const ci = read('.github/workflows/ci.yml');
+  const job = ci.slice(ci.indexOf('\n  release-decision:\n'));
+  const jobBody = job.slice(0, (job.slice(1).search(/\n  [a-z][a-z0-9-]*:\n/) + 1) || job.length);
+  check('§345: runs count only through trust-v1 overlayRun; this run\'s jobs only from needs inside ci.yml on a push to main; a pull_request context is refused',
+    /import \{ overlayRun, validateTrust, STALE_AFTER_HOURS \} from '\.\/lib\/trust-v1\.mjs';/.test(rd) && /const r = overlayRun\(doc, rule, run\);/.test(rd)
+      && rd.includes("if (!(ctx.workflowRef ?? '').startsWith(`${ctx.repo}/.github/workflows/ci.yml@`) || ctx.event !== 'push' || ctx.ref !== 'refs/heads/main') {")
+      && rd.includes("if (/^pull_request/.test(ctx.event ?? '')) throw new Error('refusing to decide in a pull_request job"),
+    'scripts/release-decision.mjs fromRuns / fromNeeds / decide');
+  check('§345: only pass allows; the policy digest covers the invariants script and page, .scan-exceptions.json and every workflow; verify refuses replay, policy, lockfile, artifact, expiry and tampering',
+    /const failedControls = list\.filter\(\(c\) => ACTIONS\[action\]\.includes\(c\.id\) && c\.state !== 'pass'\)/.test(rd)
+      && rd.includes("return ['scripts/check-security-invariants.mjs', 'docs/security-invariants.md', '.scan-exceptions.json', ...wf];")
+      && ['replay against a different commit', 'the policy digest changed', 'the dependency lockfiles changed', 'the artifact changed', 'the record expired', 'the record was altered'].every((x) => rd.includes(x))
+      && rd.includes("throw new Error('--out must not be a tracked file: nothing is written back to the repository')"),
+    'scripts/release-decision.mjs decide / verify');
+  check('§345: the ci.yml job is advisory on a push to main only: after check, audit and installer, continue-on-error, read-only, no secrets, no credentials persisted, and nothing needs it',
+    /\n    if: \$\{\{ always\(\) && github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' \}\}\n    needs: \[check, audit, installer\]\n/.test(jobBody)
+      && /\n    continue-on-error: true\n    permissions:\n      contents: read\n    steps:/.test(jobBody) && /persist-credentials: false/.test(jobBody)
+      && !/secrets\.|id-token|: write/.test(jobBody) && /--advisory/.test(jobBody) && !/needs:[^\n]*release-decision/.test(ci)
+      && /\n  contents: read\n/.test(ci.slice(0, ci.indexOf('\njobs:'))),
+    'ci.yml release-decision');
+  check('§345: CI\'s check job runs the synthetic-fixture tests; the paragraph says it had not run on GitHub',
+    /\n          node scripts\/unit-release-decision\.mjs\n/.test(ci) && existsSync(join(ROOT, 'security/fixtures/release-decision/context.json'))
+      && read('docs/security-invariants.md').includes('§345 (0.324)') && read('docs/security-invariants.md').includes('**It had not run on GitHub when 0.324 was written.**'),
+    'ci.yml / security/fixtures/release-decision / docs');
+  console.log('\n§345 Release decision record: bound, never allowed from missing evidence, replay refused, advisory in CI (0.324)');
+}
+
+{
+  // §346 (0.324, sec.control-matrix): stack profiles and the control-to-test matrix are checked
+  // against the repository in CI; COMPLETE needs tests CI runs; the views are not bundled.
+  const lib = read('scripts/lib/security-matrix.mjs');
+  const prof = JSON.parse(read('security/stack-profiles.json'));
+  const ci = read('.github/workflows/ci.yml');
+  check('§346: a profile per stack (TypeScript, Go, Rust, PowerShell, POSIX sh, Python, SQL, workflows), each tool pinned, run and limited',
+    ['typescript', 'go', 'rust', 'powershell', 'posix-sh', 'python', 'sql', 'workflows'].every((id) => prof.profiles.some((p) => p.id === id && p.limits?.length && p.tools?.every((t) => t.pin?.file && t.runs?.length))),
+    'security/stack-profiles.json');
+  check('§346: the validator refuses a moved pin, a missing step, COMPLETE with a test CI does not run, and a short status without gaps',
+    lib.includes('(the pin moved; update the profile)') && lib.includes("COMPLETE needs tests, every one run by CI") && lib.includes('must list its gaps') && lib.includes("NOT APPLICABLE carries no evidence")
+      && /import \{ ciRunner \} from '\.\/dev-status\.mjs';/.test(read('scripts/gen-security-matrix.mjs')),
+    'scripts/lib/security-matrix.mjs / gen-security-matrix.mjs');
+  check('§346: CI runs the unit suite and --check; the generated pages are NOT_IN_APP; the paragraph exists',
+    /\n          node scripts\/unit-security-matrix\.mjs\n          node scripts\/gen-security-matrix\.mjs --check\n/.test(ci)
+      && ["'security-stack-profiles.md',", "'security-control-matrix.md',"].every((x) => read('apps/web/scripts/gen-docs-bundle.mjs').includes(x))
+      && read('docs/security-invariants.md').includes('§346 (0.324)'),
+    'ci.yml / gen-docs-bundle.mjs');
+  console.log('\n§346 Stack profiles and the control-to-test matrix, checked against the workflows (0.324)');
+}
+
+{
+  // §347 (0.324, sec.file-inventory): every tracked file is classified; the inventory lists no path;
+  // CI fails on drift or an unclassified file.
+  const sc = read('scripts/security-file-inventory.mjs');
+  const rules = JSON.parse(read('security/file-inventory-rules.json'));
+  const inv = JSON.parse(read('security/file-inventory.json'));
+  check('§347: the vendored Connect kit has its own category and source; every generated category names its generator',
+    rules.categories.some((c) => c.kind === 'vendored' && c.match.includes('apps/api/src/connect/vendor/**') && c.source)
+      && rules.categories.filter((c) => c.kind === 'generated').every((c) => c.generator),
+    'security/file-inventory-rules.json');
+  check('§347: the committed inventory classifies every file and carries counts and digests, never paths',
+    inv.totals.unclassified === 0 && inv.totals.files === inv.totals.classified && inv.categories.every((c) => /^[0-9a-f]{64}$/.test(c.pathsSha256) && !('paths' in c))
+      && inv.categories.every((c) => typeof c.files === 'number' && Object.values(c).every((v) => !Array.isArray(v))) && /execFileSync\('git', \['ls-files', '-z'\]/.test(sc),
+    'security/file-inventory.json');
+  check('§347: CI runs --check (drift, unclassified, unexplained exclusions); the paragraph exists',
+    /\n          node scripts\/security-file-inventory\.mjs --check\n/.test(read('.github/workflows/ci.yml')) && read('docs/security-invariants.md').includes('§347 (0.324)'),
+    'ci.yml / docs');
+  console.log('\n§347 File inventory: every tracked file in a category, counts not paths, drift fails (0.324)');
+}
+
+{
+  // §348 (0.325): every place first-party code starts a process is on a reviewed
+  // list, with how many it starts. A new exec site anywhere — the API, the web
+  // app, the Go agent and workers, the Rust launcher — fails here until it is
+  // reviewed against the execution contract (a fixed absolute program, an
+  // argument array, no shell, a controlled environment and directory, a timeout,
+  // an output cap, the exit status handled) and added with its reason.
+  const walkExt = (dir, re, out = []) => {
+    for (const name of readdirSync(join(ROOT, dir))) {
+      const rel = `${dir}/${name}`;
+      if (['node_modules', 'dist', '.next', 'target', 'gen'].includes(name)) continue;
+      if (statSync(join(ROOT, rel)).isDirectory()) walkExt(rel, re, out);
+      else if (re.test(name)) out.push(rel);
+    }
+    return out;
+  };
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const J = (x) => JSON.stringify(x);
+  // The API. Each file and its count of process starts (spawn/exec/execFile/fork and their Sync forms).
+  const API_EXEC = {
+    'apps/api/src/admin/host-security/host-runner.ts': 1, // §84, §175: the host's closed command list
+    'apps/api/src/common/fixed-exec.ts': 1, // §348: df, systemctl, hbbs/hbbr --version, sqlite3 (read-only)
+    'apps/api/src/network-monitors/probes.ts': 1, // /usr/bin/ping, fixed argument vector
+    'apps/api/src/public/windows-msi.ts': 1, // §(msi): two fixed absolute binaries
+    'apps/api/src/software/winget-index.service.ts': 1, // sqlite3 on the downloaded index, two fixed queries
+  };
+  const callRe = /(?<![.\w$]|private |async |function )(spawn|spawnSync|exec|execSync|execFile|execFileSync|execFileAsync|fork)\(/g;
+  const apiFiles = walk('apps/api/src').filter((f) => !f.endsWith('.spec.ts'));
+  const apiSeen = {};
+  for (const f of apiFiles) {
+    const s = strip(read(f));
+    if (/child_process/.test(s)) apiSeen[f] = (s.match(callRe) ?? []).length;
+  }
+  check('§348: the API starts processes only in the reviewed files, each with its reviewed count',
+    J(Object.entries(apiSeen).sort()) === J(Object.entries(API_EXEC).sort()),
+    `found ${J(apiSeen)}; a new exec site needs review against the execution contract and an entry in §348's list`);
+  check('§348: no API exec site asks for a shell, and no API file loads child_process indirectly',
+    apiFiles.every((f) => { const s = strip(read(f)); return !(f in apiSeen && /\bshell:\s*(true|['"`])/.test(s)) && !/require\(\s*['"](node:)?child_process['"]\s*\)|import\(\s*['"](node:)?child_process['"]\s*\)/.test(s); }),
+    'shell: true, require("child_process") or import("child_process") found');
+  const fx = read('apps/api/src/common/fixed-exec.ts');
+  const bins = [...(/export const FIXED_BINARIES = \[([^\]]*)\] as const;/.exec(fx)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  check('§348: runFixed starts only absolute allowlisted programs, refuses anything else before a process exists, and runs them with no shell, a minimal environment, a fixed directory, a killing timeout and an output cap',
+    J(bins) === J(['/usr/bin/df', '/usr/bin/systemctl', '/usr/bin/hbbs', '/usr/bin/hbbr', '/usr/bin/sqlite3'])
+      && /if \(!\(FIXED_BINARIES as readonly string\[\]\)\.includes\(bin\) \|\| !validFixedArgs\(args\)\) \{\s*resolve\(\{ stdout: '', status: null, error: 'refused' \}\);\s*return;/.test(fx)
+      && /execFile\(bin, \[\.\.\.args\], \{\s*shell: false, cwd: '\/', env: \{ \.\.\.FIXED_EXEC_ENV \}, timeout, killSignal: 'SIGKILL', maxBuffer, windowsHide: true, encoding: 'utf8',/.test(fx)
+      && /export const FIXED_EXEC_ENV: Readonly<Record<string, string>> = Object\.freeze\(\{ PATH: '\/usr\/bin:\/bin', LANG: 'C\.UTF-8', LC_ALL: 'C' \}\);/.test(fx),
+    'apps/api/src/common/fixed-exec.ts');
+  // The web app's runtime (its build scripts are tooling) never starts a process.
+  const webRuntime = walk('apps/web').filter((f) => !f.startsWith('apps/web/scripts/') && /child_process/.test(read(f)));
+  check('§348: the web app\'s runtime code never starts a process', webRuntime.length === 0, webRuntime.join(', '));
+  // The Go agent and workers. Each file that imports os/exec, with its count of
+  // exec.Command / exec.CommandContext, and of those without a context (a
+  // detached start, or a wait bounded some other way, each named here).
+  const GO_EXEC = {
+    'tools/windows-installer/action_windows.go': [2, 0],
+    'tools/windows-installer/applocker_windows.go': [3, 0], // the owner's cs-r24 change: three literal powershell.exe commands, each with a context (0.325.9)
+    'tools/windows-installer/cmd/rem0te-tray/main_windows.go': [1, 1], // the chat window, started and left running
+    'tools/windows-installer/internal/action/scriptexec.go': [1, 1], // its own timer, job object and output caps
+    'tools/windows-installer/internal/action/scriptexec_unix.go': [0, 0],
+    'tools/windows-installer/internal/action/scriptexec_windows.go': [0, 0],
+    'tools/windows-installer/internal/agent/runinstaller.go': [0, 0],
+    'tools/windows-installer/internal/linuxhost/linuxhost.go': [4, 0],
+    'tools/windows-installer/internal/linuxhost/shell.go': [1, 0],
+    'tools/windows-installer/internal/linuxpkg/runner.go': [32, 0],
+    'tools/windows-installer/internal/pve/exec_linux.go': [1, 0],
+    'tools/windows-installer/internal/remote/spawn_unix.go': [1, 1], // the remote worker, detached (§87)
+    'tools/windows-installer/internal/remote/spawn_windows.go': [1, 1], // the remote worker, detached (§87)
+    'tools/windows-installer/internal/tray/os_windows.go': [1, 0],
+    'tools/windows-installer/internal/winget/winget.go': [1, 0],
+    'tools/windows-installer/main.go': [1, 1], // the interactive legacy bootstrap, in the person's own console
+    'tools/windows-installer/msa_poller_windows.go': [1, 0],
+    'tools/windows-installer/patch_windows.go': [1, 0],
+    'tools/windows-installer/platform_windows.go': [3, 2], // RunAgent (interactive) and RunInstaller (the signed installer)
+    'tools/windows-installer/retire_windows.go': [1, 1], // bounded by its own 60-second timer
+    'tools/windows-installer/rustdesk_preflight_windows.go': [1, 0],
+    'tools/windows-installer/software_remove_windows.go': [1, 0],
+    'tools/windows-installer/trayhost_windows.go': [2, 1], // the tray host, a long-lived child
+    'tools/windows-installer/uninstall_windows.go': [1, 0],
+    'tools/windows-installer/update_uninstall_windows.go': [1, 0],
+  };
+  const goFiles = walkExt('tools', /\.go$/).filter((f) => !f.endsWith('_test.go'));
+  const goSeen = {};
+  for (const f of goFiles) {
+    const s = strip(read(f));
+    if (/"os\/exec"/.test(s)) goSeen[f] = [(s.match(/\bexec\.Command(Context)?\(/g) ?? []).length, (s.match(/\bexec\.Command\(/g) ?? []).length];
+  }
+  check('§348: the Go agent and workers start processes only in the reviewed files, each with its reviewed count, and a wait with no context only where it is named',
+    J(Object.entries(goSeen).sort()) === J(Object.entries(GO_EXEC).sort()),
+    `found ${J(goSeen)}; a new exec site needs review against the execution contract and an entry in §348's list`);
+  const goOther = goFiles.map((f) => [f, strip(read(f))]).filter(([, s]) => /\bos\.StartProcess\(|\bsyscall\.(Exec|ForkExec|StartProcess)\(|\bunix\.Exec\(/.test(s)).map(([f]) => f);
+  const cpau = goFiles.filter((f) => /windows\.CreateProcessAsUser\(/.test(strip(read(f))));
+  const shex = goFiles.filter((f) => /windows\.ShellExecute\(/.test(strip(read(f))));
+  check('§348: no Go code starts a process any other way; CreateProcessAsUser only for the tray host, ShellExecute only to elevate the installer and open the validated chat link',
+    goOther.length === 0 && J(cpau) === J(['tools/windows-installer/trayhost_windows.go'])
+      && J(shex.sort()) === J(['tools/windows-installer/cmd/rem0te-tray/main_windows.go', 'tools/windows-installer/main.go']),
+    `other: ${goOther.join(', ')}; CreateProcessAsUser: ${cpau.join(', ')}; ShellExecute: ${shex.join(', ')}`);
+  // The Rust launcher: RustDesk, twice (--config, then --connect), in launch.rs.
+  const rsFiles = walkExt('apps/launcher/src-tauri/src', /\.rs$/);
+  const rsSeen = Object.fromEntries(rsFiles.map((f) => [f, (strip(read(f)).match(/Command::new\(/g) ?? []).length]).filter(([, n]) => n > 0));
+  check('§348: the launcher starts RustDesk only, twice, in launch.rs',
+    J(rsSeen) === J({ 'apps/launcher/src-tauri/src/launch.rs': 2 }) && rsFiles.every((f) => !/std::process::Command|\.exec\(\)/.test(strip(read(f)))),
+    J(rsSeen));
+  const md = read('docs/security-invariants.md');
+  const para = md.slice(md.indexOf('§348 (0.325)'), md.indexOf('§348 (0.325)') + 6000);
+  check('§348: the paragraph records the inventory and the contract, and CI runs the behavioural test',
+    para.includes('**Execution contract.**') && para.includes('**The inventory.**') && Object.keys(API_EXEC).every((f) => para.includes(f.replace('apps/api/src/', '')))
+      && /run: node apps\/api\/scripts\/unit-defensive-contracts\.mjs/.test(read('.github/workflows/ci.yml')),
+    'docs/security-invariants.md §348 / ci.yml');
+  console.log('\n§348 Every process start in first-party code is on a reviewed list (0.325)');
+}
+
+{
+  // §349 (0.325): an API key's rights end the moment its creator, its business,
+  // its platform container or the key itself does; read from the database on
+  // every request, never cached.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const svc = strip(read('apps/api/src/apikeys/apikeys.service.ts'));
+  const fn = svc.slice(svc.indexOf('async resolveBearer('), svc.indexOf('\n  }\n', svc.indexOf('async resolveBearer(')));
+  const order = ['if (row.revokedAt) return null;', 'if (row.expiresAt && row.expiresAt < new Date()) return null;', 'if (!row.customer.isActive || row.customer.isArchived) return null;',
+    'if (!row.tenant?.isActive) return null;', "if (!creator || creator.status !== 'ACTIVE') return null;", 'if (!creator.isPlatformAdmin && !creator.memberships.some((m) => isOwnerRole(m.role.type))) return null;'].map((x) => fn.indexOf(x));
+  check('§349: resolveBearer refuses a revoked or expired key, an inactive or archived business, a disabled platform container and a creator no longer active or an owner, in that order, before it answers',
+    order.every((i, n) => i > 0 && (n === 0 || i > order[n - 1])) && /tenant: \{ select: \{ isActive: true \} \},/.test(fn) && /where: \{ customerId: row\.customerId, isActive: true \},/.test(fn)
+      && !/cache|Map\(|memo/i.test(fn),
+    'apikeys/apikeys.service.ts resolveBearer');
+  const md = read('docs/security-invariants.md');
+  check('§349: the unit proves it; the paragraph is there',
+    md.includes('§349 (0.325)') && /§349 resolveBearer/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
+    'docs / unit-defensive-contracts.mjs');
+  // 0.325.6: the regression library proves each refusal through the API (the owner's directive, its §27).
+  check('§349: the authorization matrix (seven identities, refusals with no side effect, each change refusing the next request) runs in run-e2e.sh',
+    /\bauthz-matrix\b/.test(read('scripts/run-e2e.sh')) && /its platform container disabled: the next request is 401/.test(read('apps/api/scripts/e2e-authz-matrix.mjs'))
+      && /no action job was queued for business B/.test(read('apps/api/scripts/e2e-authz-matrix.mjs')) && md.includes('e2e-authz-matrix.mjs'),
+    'run-e2e.sh / e2e-authz-matrix.mjs / docs');
+  console.log('\n§349 An API key\'s rights end at once with its creator, business, container or itself (0.325)');
+}
+
+{
+  // §350 (0.325): list routes read their query values strictly (a malformed
+  // value is a 400 naming it, never NaN, a negative offset, an Invalid Date or
+  // an unknown enum at the database), and the routes that took an inline type
+  // take a validated DTO.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const qp = read('apps/api/src/common/query-params.ts');
+  check('§350: the query helpers refuse a repeated key, a non-integer, a page below 1, a limit below 1, an unreadable date and a value outside the enum',
+    /const INT = \/\^\[0-9\]\{1,9\}\$\/;/.test(qp) && /if \(typeof v !== 'string'\) bad\(name, 'must be given once, as text\.'\);/.test(qp)
+      && /if \(n < 1 \|\| n > 1_000_000\) bad\(name/.test(qp) && /if \(n < 1\) bad\(name, 'must be 1 or more\.'\);\s*return Math\.min\(n, max\);/.test(qp)
+      && /if \(Number\.isNaN\(d\.getTime\(\)\)\) bad\(name/.test(qp) && /if \(!\(values as readonly string\[\]\)\.includes\(s\)\) bad\(name/.test(qp),
+    'apps/api/src/common/query-params.ts');
+  const files = ['endpoints/endpoints.controller.ts', 'notes/notes.controller.ts', 'sessions/sessions.controller.ts', 'audit/audit.controller.ts', 'quick-connect/quick-connect.controller.ts', 'public-api/public-api.controller.ts'];
+  const loose = files.filter((f) => { const s = strip(read(`apps/api/src/${f}`)); return /parseInt\(\s*(q\.)?(page|limit|days)\b|new Date\(\s*(from|to)\s*\)|status as SessionStatus/.test(s) || !/from '\.\.\/common\/query-params'/.test(s); });
+  check('§350: the list routes found loose (devices, notes, sessions and their stats, audit, Quick Connect, the public computers list) read page, limit, days, dates and status through the helpers',
+    loose.length === 0 && (strip(read('apps/api/src/public-api/public-api.controller.ts')).match(/status: queryEnum\(q\.status, Object\.values\(EndpointStatus\), 'status'\)/g) ?? []).length === 2
+      && (strip(read('apps/api/src/endpoints/endpoints.controller.ts')).match(/status: queryEnum\(q\.status, Object\.values\(EndpointStatus\), 'status'\)/g) ?? []).length === 1,
+    loose.join(', ') || 'the computers lists must read status through queryEnum');
+  const ctl = strip(read('apps/api/src/endpoints/endpoints.controller.ts'));
+  check('§350: access mode, password and TRMM link take validated DTOs, not inline types',
+    /@Body\(\) body: SetAccessModeDto,/.test(ctl) && /@Body\(\) body: SetPasswordDto,/.test(ctl) && /@Body\(\) body: TrmmLinkDto,/.test(ctl)
+      && !/@Body\(\) body: \{/.test(ctl) && !/@Body\('password'\)/.test(ctl),
+    'endpoints.controller.ts');
+  const dto = read('apps/api/src/endpoints/dto/create-endpoint.dto.ts');
+  const unbounded = [...dto.matchAll(/^\s*(@IsOptional\(\) )?@IsString\(\)( @IsIn\([^)]*\))?\s+\w+[!?]?:/gm)].map((m) => m[0].trim()).filter((x) => !/@IsIn\(/.test(x));
+  check('§350: every text field of the device DTOs has a length bound or a closed set', unbounded.length === 0, unbounded.join(' | '));
+  const md = read('docs/security-invariants.md');
+  check('§350: the unit proves it; the paragraph is there',
+    md.includes('§350 (0.325)') && /§350 query values/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
+    'docs / unit-defensive-contracts.mjs');
+  console.log('\n§350 List query values are strict and inline-typed bodies are validated DTOs (0.325)');
+}
+
+{
+  // §351 (0.325): what leaves through errors and logs, and how files come in.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const filt = read('apps/api/src/common/filters/global-exception.filter.ts');
+  check('§351: a 5xx log line and every error body carry the path without its query string, control characters escaped',
+    /const p = \(path \?\? ''\)\.split\('\?'\)\[0\]\.slice\(0, 512\);/.test(filt) && /const where = loggablePath\(request\.originalUrl \?\? request\.url\);/.test(filt)
+      && /\$\{loggablePath\(request\.method\)\} \$\{where\} →/.test(filt) && /path: where,/.test(filt)
+      && /if \(status === 404 && \/\^Cannot \[A-Z\]\+ \\\/\/\.test\(message\)\) message = `Cannot \$\{loggablePath\(request\.method\)\} \$\{where\}`;/.test(filt)
+      && (strip(filt).match(/request\.(url|originalUrl)/g) ?? []).length === 2,
+    'global-exception.filter.ts');
+  const lg = read('apps/api/src/common/safe-logger.ts');
+  check('§351: both entry points log through SafeConsoleLogger, which writes each message as one line',
+    /export class SafeConsoleLogger extends ConsoleLogger \{/.test(lg) && /super\.printMessages\(messages\.map\(\(m\) => \(typeof m === 'string' \? oneLine\(m\) : m\)\)/.test(lg)
+      && /logger: new SafeConsoleLogger\(\{ logLevels: \['error', 'warn', 'log'\] \}\),/.test(read('apps/api/src/main.ts'))
+      && /logger: new SafeConsoleLogger\(\{ logLevels: \['error', 'warn', 'log'\] \}\)/.test(read('apps/api/src/integration/worker.main.ts')),
+    'common/safe-logger.ts / main.ts / integration/worker.main.ts');
+  const rd = read('apps/api/src/common/rustdesk.service.ts');
+  check('§351: the RustDesk client cache download is bounded in time and size, writes its own exclusive 0600 temporary file, and follows a redirect only to GitHub\'s download hosts over https',
+    /const next = clientDownloadNext\(r\.headers\.location, u\);\s*if \(!next\) return done\(/.test(rd) && !/return get\(r\.headers\.location/.test(rd)
+      && /export const CLIENT_DOWNLOAD_HOSTS: readonly string\[\] = \['github\.com', 'objects\.githubusercontent\.com', 'release-assets\.githubusercontent\.com'\];/.test(rd)
+      && /if \(u\.protocol !== 'https:' \|\| u\.username \|\| u\.password/.test(rd) && /fs\.createWriteStream\(tmp, \{ flags: 'wx', mode: 0o600 \}\)/.test(rd)
+      && /n > CLIENT_DOWNLOAD_MAX_BYTES/.test(rd) && /setTimeout\(\(\) => done\(new Error\('Download timed out'\)\), CLIENT_DOWNLOAD_DEADLINE_MS\)/.test(rd),
+    'common/rustdesk.service.ts cachedWindowsClient');
+  const tc = strip(read('apps/api/src/tenants/tenants.controller.ts'));
+  check('§351: the branding logo is held in memory, judged by its bytes (sniff), named by what it is, and written exclusively then renamed into place',
+    /storage: memoryStorage\(\),/.test(tc) && !/diskStorage/.test(tc) && /limits: \{ fileSize: LOGO_UPLOAD_MAX_BYTES, files: 1, fields: 0, parts: 1 \}/.test(tc)
+      && /const kind = sniff\(file\.buffer\);\s*if \(kind\.kind !== 'image'\) throw new BadRequestException/.test(tc) && /\.\$\{kind\.ext\}`;/.test(tc)
+      && /fs\.writeFileSync\(tmp, file\.buffer, \{ flag: 'wx', mode: 0o644 \}\);\s*fs\.renameSync\(tmp, path\.join\(UPLOAD_DIR, filename\)\);/.test(tc),
+    'tenants/tenants.controller.ts uploadLogo');
+  const md = read('docs/security-invariants.md');
+  check('§351: the unit proves it; the paragraph is there',
+    md.includes('§351 (0.325)') && /§351 errors and logs/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
+    'docs / unit-defensive-contracts.mjs');
+  console.log('\n§351 Errors and logs carry no query string and one line per entry; downloads and uploads are bounded and judged by their bytes (0.325)');
 }
 
 if (failures.length > 0) {

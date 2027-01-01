@@ -242,8 +242,12 @@ func (w *winActions) DeviceIdentity() (string, string, error) {
 		return "", "", err
 	}
 	exe := installedRustdeskExe()
+	// 0.325.1 (§348): bounded, as the tray's chatIdentity is; a hung RustDesk
+	// used to hold the action that asked for the identity forever.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
-	outb, err := exec.Command(exe, "--get-id").Output()
+	outb, err := exec.CommandContext(ctx, exe, "--get-id").Output()
 	if err != nil {
 		return "", "", fmt.Errorf("rustdesk --get-id: %w", err)
 	}

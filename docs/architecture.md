@@ -265,8 +265,8 @@ See [connecting.md](connecting.md).
 
 System status's host health — CPU, memory, disk, bandwidth (on the dashboard until 0.31) — is `HostMetricsService`
 reading `/proc/stat`, `/proc/net/dev` and `/proc/net/tcp` on a two-second timer.
-No subprocess and no privilege: the API has fixed-command sudo grants for a
-couple of operations, and this needed none of them.
+No subprocess and no privilege: the API runs no privileged command itself (the
+host helper replaced its fixed-command sudo grants in 0.185), and this needed none.
 
 Both throughput and CPU utilisation are **rates**, and those files hold
 monotonic counters — a single read says nothing about the current rate, which is

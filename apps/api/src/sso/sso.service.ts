@@ -681,6 +681,7 @@ export class SsoService implements OnModuleInit, OnModuleDestroy {
     const str = (k: string) => (typeof (claims as Record<string, unknown>)[k] === 'string' ? String((claims as Record<string, unknown>)[k]).slice(0, 80) : null);
 
     const out = await this.prisma.$transaction(async (tx) => {
+      // 0.323: no username named, so migration 0410's trigger derives one from the email (§343).
       const user = await tx.user.create({
         data: {
           email, status: 'ACTIVE', firstName: str('given_name') ?? '', lastName: str('family_name') ?? '',

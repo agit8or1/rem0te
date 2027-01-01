@@ -15,10 +15,9 @@ import {
   ForbiddenException,
   Logger, UnauthorizedException, HttpException, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes, createCipheriv, createDecipheriv, createHash, timingSafeEqual } from 'crypto';
-import { execFile } from 'child_process';
+import { runFixed, SQLITE3_PATH } from '../common/fixed-exec';
 import { readFileSync } from 'fs';
 import * as path from 'path';
-import { promisify } from 'util';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ConfigService } from '@nestjs/config';
@@ -56,7 +55,6 @@ import { POOL_MAX_PENDING, POOL_MAX_PENDING_PER_SOURCE, poolRefusal } from '../c
 import { remoteWorkWanted } from '../remote-ops/presence';
 import { standardAgentHandout, standardAgentMayRunCode, standardWorkUndeliverable, type HeartbeatGate } from '../update-trust/standard-agent';
 
-const execFileAsync = promisify(execFile);
 
 /**
  * How a token mint proved more than a session (0.33): a fresh step-up for a
@@ -2179,13 +2177,12 @@ export class EnrollmentService {
       const seconds = Number(this.config.get<string>('HBBS_PEER_CACHE_SECONDS'));
       this._hbbsPeers = new HbbsPeerSnapshot(
         async () => {
-          const { stdout } = await execFileAsync(
-            'sqlite3',
-            [`file:${dbPath}?mode=ro`, PEER_SNAPSHOT_SQL],
-            // 5,000 IDs are ~60 KB; 16 MB is over a million.
-            { timeout: 3000, maxBuffer: 16 * 1024 * 1024 },
-          );
-          return parsePeerIds(stdout);
+          // 0.325.0 (§348): the absolute tool, no shell, a minimal environment.
+          // 5,000 IDs are ~60 KB; 16 MB is over a million.
+          const r = await runFixed(SQLITE3_PATH, [`file:${dbPath}?mode=ro`, PEER_SNAPSHOT_SQL], { timeoutMs: 3000, maxBytes: 16 * 1024 * 1024 });
+          // Thrown, as before: the snapshot keeps hbbs out of the answer and falls back to the heartbeat.
+          if (r.error || r.status !== 0) throw new Error(`hbbs peer read failed (${r.error ?? `exit ${r.status}`})`);
+          return parsePeerIds(r.stdout);
         },
         Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined,
       );

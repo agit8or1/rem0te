@@ -1,30 +1,30 @@
 # Session controls, maintenance, MDM and backup: audit (0.76.1)
 
 This page audits the owner's four-phase directive of 2026-11-21 (remote session controls, endpoint maintenance,
-MDM, and backup with verified recovery) against Rem0te **0.75.1** (main `a68d269`) and orders the work. It is a
-planning record: it adds no feature and promises nothing works.
+MDM, and backup with verified recovery) against Rem0te **0.75.1** (main `a68d269`) and orders the work. A planning
+record: it adds no feature and promises nothing works.
 
 Rem0te claims were checked against source, migrations and tests; RustDesk claims name the function in its source
 (client **1.5.3**, with **1.4.4** where it matters) or a documentation page; provider claims cite public
 documentation. Nothing here called a real provider, vendor or RustDesk server.
 
 It continues [rmm-expansion-audit.md](rmm-expansion-audit.md) (0.73.2: PowerShell, the script library, bulk runs,
-backup *monitoring*), pointing there where they overlap. Owner decisions continue its numbering: its seven are
-**decisions 1–7** (under [Owner decisions](#owner-decisions)); this page adds **8–20**.
+backup *monitoring*) and its decision numbering: its seven are **decisions 1–7**
+([Owner decisions](#owner-decisions)); this page adds **8–20**.
 
 > **Owner decisions, 2026-11-21.** A background terminal (cmd and PowerShell) and background file transfer ship,
 > with no screen-sharing session. Opening a terminal asks for a fresh confirmation through a new key,
-> `terminal.open`, which defaults to **ask**. The first terminal runs as SYSTEM, shown as such; run-as-user and
-> least privilege are planned. This settles decisions 4, 11, 14 and 14a. Both are first in the roadmap and in
-> progress on separate branches: **0.77.0 *Conduit*** (terminal) and **0.78.0 *Courier*** (file transfer).
+> `terminal.open`, default **ask**. The first terminal runs as SYSTEM, shown as such; run-as-user and least
+> privilege are planned. This settles decisions 4, 11, 14 and 14a. Both are first in the roadmap, in progress on
+> separate branches: **0.77.0 *Conduit*** (terminal) and **0.78.0 *Courier*** (file transfer).
 
 > **Read this first: finding F1.** A Managed Secure Access *control* grant does not enforce what it says: the agent
-> sets `access-mode=full`, which RustDesk's Flutter builds treat as "every permission on", ignoring each `enable-*`
-> key. So in control mode, clipboard off, file transfer off, **no TCP tunnel and no remote restart are not
-> enforced**, and RustDesk's terminal, camera, remote printer, block-input, privacy-mode and recording permissions
-> are on. View-only grants are not affected. All of it is behind `MSA_GRANTS`, off on every production server, so
-> no live computer is exposed. See [F1](#f1-a-control-grant-turns-every-permission-on). **Fixed in 0.78.1**
-> (roadmap 1.1), which needs the 0.78.1 signed agent published.
+> sets `access-mode=full`, which RustDesk's Flutter builds treat as "every permission on". So in control mode,
+> clipboard off, file transfer off, **no TCP tunnel and no remote restart are not enforced**, and RustDesk's
+> terminal, camera, remote printer, block-input, privacy-mode and recording permissions are on. View-only grants
+> are not affected. `MSA_GRANTS` is off on every production server, so no live device is exposed.
+> [F1](#f1-a-control-grant-turns-every-permission-on) has the detail. **Fixed in 0.78.1** (roadmap 1.1), which
+> needs the 0.78.1 signed agent published.
 
 ## How to read this page
 
@@ -34,18 +34,18 @@ backup *monitoring*), pointing there where they overlap. Owner decisions continu
 |---|---|
 | **available** | Built, on by default or reachable through ordinary settings, and enforced by the component named. Says nothing about evidence; see the Evidence column |
 | **requires setup** | Built, but works only after configuration someone has to do: an environment switch (`MSA_GRANTS`), the approval signer, a provider account, a computer moved to Managed |
-| **unsupported** | Nothing in Rem0te, RustDesk or the OS can enforce it in that combination today. Building more Rem0te code would not change that without a different component |
+| **unsupported** | Nothing in Rem0te, RustDesk or the OS can enforce it in that combination today; more Rem0te code would not change that without a different component |
 | **planned** | Not built. Can be built with components Rem0te controls. Listed in the roadmap below |
 
-**Enforcing component** is the one that actually refuses or ends something: *portal* (the API), *signed agent*,
+**Enforcing component** is the one that refuses or ends something: *portal* (the API), *signed agent*,
 *RustDesk (controlled side)*, *RustDesk (technician's client)*, *hbbs/hbbr*, *OS*, *external provider*, or
-*nothing*. A setting the portal saves but nothing on the computer applies is enforced by *nothing*.
+*nothing* (a setting the portal saves but nothing on the device applies).
 
-**Evidence** is the strongest level that exists, on the ladder in [readiness.md](readiness.md#evidence-levels):
-**Lab** (GitHub's `windows-latest`, Windows Server 2025, never a desktop) > **Fleet** (the four production
-computers, observed) > **Sim** (the agent's real code against simulated Windows) > **API** (real API against a
-stand-in device or peer) > **Unit**. *Wire fixture* is 0.73.1's recorded request bodies. *Source* means RustDesk's
-source was read and nothing was run. Simulation is never real-Windows evidence.
+**Evidence** is the strongest level that exists ([readiness.md](readiness.md#evidence-levels)): **Lab**
+(GitHub's `windows-latest`, Windows Server 2025, never a desktop) > **Fleet** (the four production computers,
+observed) > **Sim** (the agent's real code against simulated Windows) > **API** (real API against a stand-in) >
+**Unit**. *Wire fixture* is 0.73.1's recorded request bodies; *Source* means RustDesk's source was read, nothing
+run. Simulation is never real-Windows evidence.
 
 **Session modes** referred to below:
 
@@ -59,10 +59,10 @@ source was read and nothing was run. Simulation is never real-Windows evidence.
 ## RustDesk: what the controlled side can enforce
 
 Checked against RustDesk 1.5.3 source (`src/server/connection.rs`, `src/common.rs`, `src/ui_cm_interface.rs`,
-`src/server/terminal_service.rs`, `hbb_common/src/config.rs`) and 1.4.4's `connection.rs`, and
+`src/server/terminal_service.rs`, `hbb_common/src/config.rs`), 1.4.4's `connection.rs`, and
 [RustDesk's advanced-settings documentation](https://rustdesk.com/docs/en/self-host/client-configuration/advanced-settings/).
-"Settable by the agent" means `rustdesk.exe --option <key> <value>` run as SYSTEM, the path the lab proved for
-RustDesk 1.4.1–1.5.3 ([lab-testing.md](lab-testing.md)).
+"Settable by the agent" means `rustdesk.exe --option <key> <value>` as SYSTEM, the path the lab proved for RustDesk
+1.4.1–1.5.3 ([lab-testing.md](lab-testing.md)).
 
 | Question | Answer | Where in RustDesk | Settable by the agent? |
 |---|---|---|---|
@@ -77,7 +77,7 @@ RustDesk 1.4.1–1.5.3 ([lab-testing.md](lab-testing.md)).
 | Size limits | **No byte limit.** A file-**count** limit exists | `file-transfer-max-files` (built-in, default unlimited; `ui_cm_interface.rs`) | **No** (built-in) |
 | Per-direction or per-transfer approval | **No.** Consent (`approve-mode=click`) is per connection; with `enable-perm-change-in-accept-window` the person at the computer can toggle permissions in the accept window | `ui_cm_interface.rs` | Consent: yes |
 | File transfer audit (actor, direction, name, size) | **Only to an API server.** `post_file_audit` sends direction (`RemoteSend` / `RemoteReceive`), the path, the ten largest file names and sizes and a count, when a job starts, never its outcome. It goes to `api-server`'s `/api/audit/file` | `connection.rs` `post_file_audit`; `common.rs` `get_audit_server` | Rem0te implements no API server, and the installer sets `api-server = ''` (`common/rustdesk.service.ts`) |
-| Elevation ("Request elevation") | **Not for an installed RustDesk.** `handle_elevation_request` answers "No need to elevate" when RustDesk is installed; it starts the portable service only for a portable copy, after the person at the computer accepts UAC. An installed RustDesk runs as a SYSTEM service and already shows the secure desktop, so UAC prompts are visible and clickable in the session: the technician acts as the signed-in user, and passes UAC by consent (if that user is an administrator) or by typing an administrator's credentials | `connection.rs` | — |
+| Elevation ("Request elevation") | **Not for an installed RustDesk.** `handle_elevation_request` answers "No need to elevate" when installed; it starts the portable service only for a portable copy, after the person at the computer accepts UAC. An installed RustDesk runs as a SYSTEM service and shows the secure desktop, so UAC prompts are visible and clickable in the session: the technician acts as the signed-in user, and passes UAC by consent (if that user is an administrator) or by typing an administrator's credentials | `connection.rs` | — |
 | Terminal | **Present since 1.4.1**, `enable-terminal`, **default on** (`option2bool`: any `enable-*` key that is not `N`). On Windows the shell runs as the console user; if the technician types a local or domain **administrator's** credentials, it runs as the RustDesk service's own token, **SYSTEM** (`fill_terminal_user_token`, `handle_administrator_check`). Refused at the logon screen. Terminal sessions can be **persistent** and survive a disconnect (up to an hour idle, `SERVICE_IDLE_TIMEOUT`) | `connection.rs`, `terminal_service.rs`; [1.4.1 release coverage](https://linuxiac.com/rustdesk-1-4-1-remote-desktop-adds-terminal-and-stylus-support/) | Yes (`enable-terminal`), but the agent does not set it today |
 | Hard session termination | **Yes, for every session on the computer at once**: `--option stop-service Y`, then `N`. There is no CLI to end one connection | `config.rs`; proven in the lab ([managed-secure-access.md](managed-secure-access.md) §2) | Yes |
 | Maximum session length | **No.** Only an **idle** disconnect (`allow-auto-disconnect`, `auto-disconnect-timeout`) | Documented as inactivity, not length | Idle: yes |
@@ -87,53 +87,49 @@ What Rem0te controls today, per mode:
 
 | Control | Legacy | Managed view | Managed control | Quick Connect |
 |---|---|---|---|---|
-| Clipboard | Nothing sets it: RustDesk default (on). Business and preset policy `clipboard: off \| request` is saved and enforced by **nothing** (`security-features.ts`, `clipboard`: *unavailable*) | Off (`access-mode=view`) | Per policy (`connect-terms.ts`); enforced from the 0.78.1 agent (`access-mode=custom`); **not enforced** by agents 0.73.0–0.78.0 (F1) | RustDesk default |
+| Clipboard | RustDesk default (on). Business and preset policy `clipboard: off \| request` is saved and enforced by **nothing** (`security-features.ts`, `clipboard`: *unavailable*) | Off (`access-mode=view`) | Per policy (`connect-terms.ts`); enforced from the 0.78.1 agent (`access-mode=custom`); **not** by agents 0.73.0–0.78.0 (F1) | RustDesk default |
 | File transfer | As clipboard | Off | As clipboard: enforced from 0.78.1, not before (F1) | RustDesk default |
 | Terminal, camera, remote printer | On (RustDesk default) | Off | Off from 0.78.1 (`N` on every grant); **on** under agents 0.73.0–0.78.0 (F1) | RustDesk default |
 | TCP tunnel, remote restart | On (RustDesk default) | Off | Off from 0.78.1; **on** under agents 0.73.0–0.78.0, despite `enable-tunnel=N` and `enable-remote-restart=N` being written and read back (F1) | RustDesk default |
 | Consent | Refused for preset technicians (`endpoint_cannot_enforce_consent`) | `approve-mode=click` when required | Same | Person at the computer accepts |
 | Session length | Advisory (`security-features.ts`, `session-length`) | Agent ends it at `maxMinutes` (`stop-service`) | Same | Nothing |
 | Ending a session from the console | Not possible | Signed revocation → agent `stop-service` (§83) | Same | Not possible |
-| Reconnect resetting the timer | — | Impossible: the grant is single-use (replay set), and the password is replaced by one nobody is told when the session ends | Same | — |
+| Reconnect resetting the timer | — | Impossible: the grant is single-use (replay set), and at session end the password is replaced by one nobody is told | Same | — |
 
 ### F1: a control grant turns every permission on
 
 - **What the agent sets.** `Desired()` in `tools/windows-installer/internal/msa/enforce/enforce.go` sets
-  `access-mode` to `full` for a control grant, then `enable-clipboard`, `enable-file-transfer`, `enable-audio`
-  from the grant and `enable-tunnel=N`, `enable-remote-restart=N`. `args.go` accepts only `view` and `full` for
-  `access-mode`.
+  `access-mode=full` for a control grant, then `enable-clipboard`, `enable-file-transfer`, `enable-audio` from the
+  grant and `enable-tunnel=N`, `enable-remote-restart=N`. `args.go` accepts only `view` and `full`.
 - **What RustDesk does with it.** In Flutter builds (every official Windows build), `access-mode=full` makes
-  `is_permission_enabled_locally` return true for **every** `enable-*` key without reading it (the settings page's
-  *Full Access* greys every checkbox as ticked). So the clipboard, file-transfer, tunnel and restart keys are
-  written and read back correctly, and ignored.
+  `is_permission_enabled_locally` true for **every** `enable-*` key without reading it (*Full Access* greys every
+  checkbox as ticked). So those keys are written, read back correctly, and ignored.
 - **What else is on.** The agent never writes `enable-terminal`, `enable-camera`, `enable-remote-printer`,
   `enable-block-input`, `enable-privacy-mode` or `enable-record-session`. Under `full` they are all on, so a
   managed control session can open RustDesk's terminal, as SYSTEM with an administrator's password.
-- **Why the lab did not catch it.** `TestLabRustdeskEnforce` (`lab_enforce_windows_test.go`) proves that values
-  are written and read back. It never connects, so it cannot see what RustDesk does with them.
+- **Why the lab did not catch it.** `TestLabRustdeskEnforce` (`lab_enforce_windows_test.go`) proves values are
+  written and read back; it never connects, so cannot see what RustDesk does with them.
 - **Who is exposed.** Nobody in production: `MSA_GRANTS` is off, and no computer is Managed. View-only grants are
   correct (`view` turns everything off).
-- **Fixed in 0.78.1** (roadmap 1.1; [managed-secure-access.md](managed-secure-access.md) §3.12 has the
-  detail). The fix, as planned:
+- **Fixed in 0.78.1** (roadmap 1.1; detail in [managed-secure-access.md](managed-secure-access.md) §3.12). As
+  planned:
   1. Write `access-mode=custom` for control (documented value; anything but `full`/`view` reads the keys).
   2. Write `enable-terminal`, `enable-camera`, `enable-remote-printer`, `enable-block-input`,
      `enable-privacy-mode` and `enable-record-session` as `N` on every grant, and read them back.
   3. Add a Go test that no desired map ever holds `access-mode=full`.
   4. Give the lab a behavioural check, not only a readback.
 
-  A new signed agent build inside the existing ceiling, it reverses nothing. The lab check evaluates RustDesk's
+  A new signed agent build inside the existing ceiling; it reverses nothing. The lab check evaluates RustDesk's
   own rule over what RustDesk reports after apply, not a connection: RustDesk cannot say what a connection would
   be allowed, and the lab cannot connect a second RustDesk. `enable-privacy-mode` is honoured only from RustDesk
   1.4.7, so on 1.4.1–1.4.6 privacy mode stays reachable.
-- **Docs that overstate it until then.** [managed-secure-access.md](managed-secure-access.md) §3.12 ("never a
-  TCP tunnel or a remote restart") now carries a note pointing here.
+- **Docs that overstate it:** see [Corrections](#corrections-made-in-this-release).
 
 ### What has to be blocked when a tenant requires a control
 
 A policy asking for something the session mode cannot enforce refuses the launch rather than opening it weaker,
 as Rem0te already does for view-only and consent (`endpoint_cannot_enforce_view_only`,
-`endpoint_cannot_enforce_consent`). Applied to the directive:
-
+`endpoint_cannot_enforce_consent`):
 
 | Tenant requires | Legacy | Managed view | Managed control (0.78.1 agent) | Quick Connect |
 |---|---|---|---|---|
@@ -148,8 +144,8 @@ as Rem0te already does for view-only and consent (`endpoint_cannot_enforce_view_
 | Hard termination available | **Block** | Allowed | Allowed | **Block** |
 | No terminal | **Block** | Allowed | Allowed | **Block** |
 
-Today only the consent and view-only rows are enforced this way, and only for preset technicians. Legacy launches
-for members and Platform Admins apply none of it ([security-model.md](security-model.md)).
+Today only consent and view-only are enforced this way, and only for preset technicians; Legacy launches for
+members and Platform Admins apply none of it ([security-model.md](security-model.md)).
 
 ## Phase 1: remote session controls
 
@@ -183,7 +179,7 @@ for members and Platform Admins apply none of it ([security-model.md](security-m
 | Show direction, progress, cancel, failure | RustDesk's own windows show them on both sides; Rem0te shows nothing | RustDesk | **available** in RustDesk; **unsupported** in the console | Any | None |
 | Audit actor, endpoint, direction, filename, size, outcome | Not observable by the agent. RustDesk's API-server hook would give direction, names and sizes at start, never the outcome | Nothing today; portal for background transfer | **unsupported** in RustDesk sessions (outcome); **in progress** for background transfer (*Courier*) | — | Source |
 | Tenant-scoped access to that audit | Audit chain reads are scoped today (`audit-log`) | Portal | **available** for what is recorded | — | API |
-| Every transfer path honours policy | Paths into a computer during a session: file-transfer window, file clipboard, terminal (`type`/`copy con`), tunnel, remote printer. Under agents 0.73.0–0.78.0 none was closed in Managed control (F1) | RustDesk | **requires setup** (Managed, 0.78.1 agent: file transfer and file clipboard per policy; terminal, tunnel and printer always off); **unsupported** on Legacy | — | Source |
+| Every transfer path honours policy | Paths in during a session: file-transfer window, file clipboard, terminal (`type`/`copy con`), tunnel, remote printer; none closed in Managed control under agents 0.73.0–0.78.0 (F1) | RustDesk | **requires setup** (Managed, 0.78.1 agent: file transfer and file clipboard per policy; terminal, tunnel and printer always off); **unsupported** on Legacy | — | Source |
 | Mark unsupported combinations and block the mode | Not done | Portal | **planned** (Phase 1, PR 1.3) | — | None |
 
 ### 3. Session elevation
@@ -191,14 +187,14 @@ for members and Platform Admins apply none of it ([security-model.md](security-m
 | Sub-item | Today | Enforcing component | State | Platforms, versions | Evidence |
 |---|---|---|---|---|---|
 | Time-limited, session-scoped elevation | `TemporaryAccessRequest` mode `ELEVATION` exists and is always refused (`temporary-access.service.ts`, `elevation_unavailable`). Launch mode `elevated` refused everywhere | Portal (refuses) | **unsupported** today; **planned** only after decision 13 | — | API (`e2e-presets.mjs`) |
-| Supported OS mechanism | Windows offers UAC prompts on the secure desktop (visible through an installed RustDesk); a separate local administrator account; or a third-party privilege manager such as Microsoft's Endpoint Privilege Management. Rem0te uses none | OS | **planned** (decision 13) | Windows | None |
+| Supported OS mechanism | Windows: UAC prompts on the secure desktop (visible through an installed RustDesk), a separate local administrator account, or a third-party privilege manager such as Microsoft's Endpoint Privilege Management. Rem0te uses none | OS | **planned** (decision 13) | Windows | None |
 | Distinct permission and reason | Preset `elevation: off \| request`; a reason on every temporary request | Portal | **available** as a setting (it grants nothing) | — | API |
 | Customer consent or supervisor approval per tenant | Temporary requests need an approver who is not the requester; `attendedConsent` per business | Portal | **available** for the request; nothing to approve into | — | API |
 | Record request, approval, start, expiry, revocation | Temporary access is audited (request, decision, activation) | Portal | **available** for the request | — | API |
 | Enforce expiry and revocation at endpoint or transport | — | Would be the signed agent (Managed grant channel) | **planned** | Windows | None |
 | Credentials never in chat, output, logs, recordings | No elevation credential exists. MSA passwords are sealed, never logged (§81–§83) | Portal, agent | **planned** for elevation; the MSA rule is the model | — | API (MSA) |
 | Support per platform and connection mode | Windows only; Linux and macOS agents act on nothing (§24, §32) | — | **unsupported** on Linux, macOS, Legacy and Quick Connect | — | — |
-| Show when an OS prompt needs local interaction | Not shown. A UAC prompt needs either the signed-in user's consent (if an admin) or typed admin credentials; RustDesk's terminal refuses at the logon screen | Portal (display) | **planned** | — | None |
+| Show when an OS prompt needs local interaction | Not shown. A UAC prompt needs the signed-in user's consent (if an admin) or typed admin credentials; RustDesk's terminal refuses at the logon screen | Portal (display) | **planned** | — | None |
 | **The ungoverned path that exists now** | RustDesk's terminal runs as SYSTEM when given an administrator's credentials, on Legacy computers, and in Managed control under agents 0.73.0–0.78.0 (F1) | Nothing on Legacy; the signed agent on Managed | **unsupported** to govern on Legacy (decision 8: refuse where policy asks, roadmap 1.3); closed on Managed from 0.78.1 | RustDesk ≥ 1.4.1 | Source |
 
 ### 4. Maximum session length
@@ -211,13 +207,12 @@ for members and Platform Admins apply none of it ([security-model.md](security-m
 | Fresh authorization for a new session | Every Managed Connect is a new grant through `authorizeConnect` (§83) | Portal + agent (single-use grant) | **requires setup** | As above | API |
 | Refresh, reconnect or switching clients cannot reset the timer | Grant ids are single-use (persisted replay set); the session's password is replaced when it ends; the timer starts at `applied` | Signed agent | **requires setup** | As above | Unit (Go replay); API |
 | Show which modes support hard termination | Not shown in the console | Portal (display) | **planned** | — | None |
-| Caveat | `stop-service` ends **every** session on the computer, including another technician's Legacy session. RustDesk's persistent terminal may outlive the connection; whether `stop-service` ends its helper is **unverified** | — | — | — | Source |
+| Caveat | `stop-service` ends **every** session on the computer, another technician's Legacy session included. RustDesk's persistent terminal may outlive the connection; whether `stop-service` ends its helper is **unverified** | — | — | — | Source |
 
 ### 5. Customer chat
 
-**Item 5 is largely built** (0.34–0.51, §45, §55; [chat.md](chat.md), [tray.md](tray.md)). The gaps are
-retention as a per-business period, a transcript-reading permission, binding a chat to a remote session, and chat
-without an agent.
+**Item 5 is largely built** (0.34–0.51, §45, §55; [chat.md](chat.md), [tray.md](tray.md)). The gaps are in the
+table: a per-business retention period, a transcript permission, a session link and agentless chat.
 
 | Sub-item | Today | Enforcing component | State | Platforms, versions | Evidence |
 |---|---|---|---|---|---|
@@ -240,20 +235,10 @@ without an agent.
 ### 6. Background terminal and PowerShell
 
 **Decided by the owner, 2026-11-21:** *"we still need to be able to run background dos/powershell/xfer files.
-maybe 2fa for dos/powershell"*. This settles decision 4 (the 0.73.2 audit's conflict 6) and decisions 11 and 14
-below. Recorded:
-
-- **A background terminal ships**: `cmd` and Windows PowerShell on enrolled computers, with no screen-sharing
-  session.
-- **Background file transfer ships**, to and from a computer, also with no screen-sharing session.
-- **Opening a terminal asks for a fresh confirmation** through a new §62 catalog key, `terminal.open`, separate
-  from file transfer. It defaults to **ask** (decision 14a; the owner said "ok, go" to that recommendation on
-  2026-11-21). File transfer has its own key, `files.transfer`, defaulting to `off`.
-- **The first terminal runs the shell as SYSTEM, shown as such.** Run-as-user and a least-privilege identity
-  are planned (owner, 2026-11-21).
-
-In progress on a separate branch: **0.77.0 *Conduit*** (the background terminal) and **0.78.0 *Courier***
-(background file transfer, with separate upload and download permissions).
+maybe 2fa for dos/powershell"*. This settles decision 4 (the 0.73.2 audit's conflict 6) and decisions 11 and 14,
+as the callout at the top records. Opening a terminal asks through a new §62 catalog key, `terminal.open`
+(default **ask**: decision 14a, "ok, go" on 2026-11-21); file transfer has its own key, `files.transfer`, default
+`off`.
 
 Nothing is on `main` yet. RustDesk's own terminal (1.4.1+) is also a background shell, but it cannot give least
 privilege, cannot be bounded or audited by Rem0te, and is open on Legacy computers to anyone with the permanent
@@ -272,12 +257,11 @@ and RustDesk's terminal is closed wherever Rem0te sets RustDesk's options (F1).
 | Show operating identity, connection state, timeout, cancel | — | Portal + agent | **in progress** (0.77.0 *Conduit*) | — |
 | Audit access and termination | — | Portal (`TERMINAL_OPENED` with `logOrFail` before the grant, `TERMINAL_CLOSED` with the reason) | **in progress** (0.77.0 *Conduit*) | — |
 | History and output under tenant policy, restricted | Script output: 64 KB a stream, redacted twice, 90-day prune (§39) | Portal | **planned**: a per-business setting after *Conduit* | — |
-| What happens to processes on expiry or disconnect | RustDesk keeps persistent terminal sessions up to an hour idle after a disconnect, unverified on Windows. Scripts: job object killed at the timeout | Signed agent: a job object with kill-on-close | **in progress** (0.77.0 *Conduit*, to be proven in the lab) | Lab (scripts only) |
+| What happens to processes on expiry or disconnect | RustDesk keeps persistent terminal sessions up to an hour idle after a disconnect (unverified on Windows). Scripts: job object killed at the timeout | Signed agent: a job object with kill-on-close | **in progress** (0.77.0 *Conduit*, to be proven in the lab) | Lab (scripts only) |
 
 ### 7. Scripts, fixes and patches
 
-Most of this is the previous audit's P0 sequence. The rows below say where each sub-item lives; the new gaps
-are rollback notes, retries for repeatable actions, and concurrency.
+Mostly the previous audit's P0 sequence. New gaps: rollback notes, retries for repeatable actions, concurrency.
 
 | Sub-item | Today | Enforcing component | State | Evidence |
 |---|---|---|---|---|
@@ -303,16 +287,15 @@ are rollback notes, retries for repeatable actions, and concurrency.
 
 ## Phase 3: MDM (iOS/iPadOS and Android)
 
-> **Superseded in part (owner, 2026-11-21): Rem0te becomes its own MDM.** The owner decided *"I don't have an
-> MDM, I want our OWN"*: Rem0te is the MDM server for iOS and iPadOS and the EMM (through the Android Management
-> API) for Android, with provider setup in **Administration → Mobile device setup** as a step-by-step wizard. That replaces
-> decision 18 below and the third-party connector (3.2). The design, prerequisites and the new roadmap (M1–M9)
-> are in **[own-mdm.md](own-mdm.md)**. The provider comparison below is kept as the record of what was evaluated;
-> where it disagrees with own-mdm.md (for example "Native Apple MDM last, if ever"), own-mdm.md is right.
+> **Superseded in part (owner, 2026-11-21): Rem0te becomes its own MDM.** *"I don't have an MDM, I want our
+> OWN"*: Rem0te is the MDM server for iOS and iPadOS and the EMM (through the Android Management API) for
+> Android, set up in **Administration → Mobile device setup**, a step-by-step wizard. That replaces decision 18
+> and the third-party connector (3.2). Design, prerequisites and roadmap (M1–M9): **[own-mdm.md](own-mdm.md)**.
+> The comparison below is the record of what was evaluated; where it disagrees with own-mdm.md (for example
+> "Native Apple MDM last, if ever"), own-mdm.md is right.
 
 0.80.0 *Tablet* built the provider-neutral model, driver interface and a loopback stand-in (3.1). Rem0te still
-only *detects* Intune as a Windows patch manager (`managed_elsewhere`). The evaluation below is what had to
-happen first.
+only *detects* Intune as a Windows patch manager (`managed_elsewhere`).
 
 ### Provider options
 
@@ -324,14 +307,14 @@ happen first.
 | Lost-device and destructive actions | Lock, lost mode (supervised), erase; BYOD: remove managed data only | `LOCK`, `RESET_PASSWORD`, `REBOOT`, `START_LOST_MODE`, `RELINQUISH_OWNERSHIP`; wipe is `devices.delete` | Provider actions (Intune: remote lock, retire, wipe, locate) |
 | Accepted vs completed | APNs push is fire-and-forget; completion is the device's next check-in result | Commands are long-running Operations; `done` and the device report are separate | Provider action states (Intune `deviceActionResults`: pending, done, failed) |
 | Effort | Highest: a protocol server, certificates, renewals | Medium | Lowest: a connector, like `PsaDriver` |
-| What this host can validate | Plist and protocol handling against recorded fixtures only. No APNs without a certificate, no device | Enterprise and policy calls only after quota; no enrollment without a phone | A loopback stand-in only, until the owner provides a tenant |
+| What this host can validate | Plist and protocol handling against recorded fixtures only; no APNs without a certificate, no device | Enterprise and policy calls only after quota; no enrollment without a phone | A loopback stand-in only, until the owner provides a tenant |
 
-**Recommendation (decision 18, superseded 2026-11-21 by [own-mdm.md](own-mdm.md)).** First, a provider-neutral `MdmDriver` interface and a read-only data model,
-proven against a loopback stand-in, which needs no account. Then the owner's existing provider as a
-**read-only connector**: enrollment state, inventory, ownership, compliance. Intune is the likely one, since the
-fleet's Windows patch detection already meets it, but the choice is the owner's. Ask Google for Android
-Management API quota early, because the review takes weeks. Native Apple MDM last, if ever: it needs Apple's
-vendor certificate and a yearly renewal per customer, and the host cannot prove any of it.
+**Recommendation (decision 18, superseded 2026-11-21 by [own-mdm.md](own-mdm.md)).** First, a provider-neutral
+`MdmDriver` interface and a read-only data model, proven against a loopback stand-in (no account needed). Then the
+owner's existing provider as a **read-only connector**: enrollment state, inventory, ownership, compliance (Intune
+likely, as the fleet's Windows patch detection already meets it; the owner's choice). Ask Google for Android
+Management API quota early: the review takes weeks. Native Apple MDM last, if ever: it needs Apple's vendor
+certificate and a yearly renewal per customer, and the host cannot prove any of it.
 
 ### Item 8, sub by sub
 
@@ -353,36 +336,34 @@ vendor certificate and a yearly renewal per customer, and the host cannot prove 
 
 ## Phase 4: backup, verified recovery and standby
 
-**From 0.81 (*Vault*) items 4.1 and 4.2 are built: see [backups.md](backups.md).** What follows is the audit as
+**From 0.81 (*Vault*) items 4.1 and 4.2 are built: see [backups.md](backups.md).** Below is the audit as
 written. Backup *monitoring* is in [rmm-expansion-audit.md](rmm-expansion-audit.md#backup-monitoring)
-(P1, Missing). The two providers named in the directive:
+(P1, Missing).
 
 ### St0r
 
 [St0r](https://github.com/agit8or1/St0r) is the owner's own web front end for UrBackup 2.5.x (v3.2.140 on
-2026-11-20). Rem0te's repository mentions it only in the README's list of sibling projects. Nothing in
-`INTEGRATION_COORDINATION.md` describes a St0r API. Read from its public repository:
+2026-11-20). Rem0te mentions it only in the README's sibling projects; `INTEGRATION_COORDINATION.md` describes no
+St0r API. From its public repository:
 
-- **Same host.** St0r runs on the UrBackup server itself, reading UrBackup's SQLite databases and calling its
-  local API on `localhost:55414`. One St0r manages one UrBackup instance.
+- **Same host.** St0r runs on the UrBackup server, reading UrBackup's SQLite databases and calling its local API
+  on `localhost:55414`; one St0r manages one UrBackup instance.
 - **It already models what the directive asks for.** Its recovery drills (`docs/recovery-verification.md`) keep
-  **backup**, **offsite replication** and **verified recovery** as three separate statuses that are never
-  combined.
+  **backup**, **offsite replication** and **verified recovery** as three statuses, never combined.
   - A file drill restores a canary from the offsite copy and checks it against a SHA-256 St0r keeps
     independently.
-  - An optional isolated boot drill restores a Windows image as a disposable Proxmox clone with no network,
+  - An optional isolated boot drill restores a Windows image as a disposable Proxmox clone with no network
     and checks that a service runs.
-  - It records the recovery point's age, elapsed time and every step, and alerts on `drill_failed` and
-    `drill_rpo`.
+  - It records the recovery point's age, elapsed time and every step; alerts on `drill_failed`, `drill_rpo`.
   - **Simulator runs are recorded as simulated and never count as verified.**
-- **No integration API.** Every route (`backend/src/routes/recovery.ts` and the rest) sits behind a user's
-  session (`authenticate`; JWT in a cookie or `Bearer`), with `requireAdmin` for writes. There is no API key and
-  no read-only service token. Reads exist (`GET /recovery/status`, `/report`, `/drills`, `/runs`), and so does a
-  drill trigger (`POST /recovery/drills/:id/run`).
+- **No integration API.** Every route (`backend/src/routes/recovery.ts` and the rest) needs a user's session
+  (`authenticate`; JWT in a cookie or `Bearer`), with `requireAdmin` for writes; no API key, no read-only service
+  token. Reads (`GET /recovery/status`, `/report`, `/drills`, `/runs`) and a drill trigger
+  (`POST /recovery/drills/:id/run`) exist.
 - **What validates first.** A St0r-side pull request for a read-only, per-customer API token, then Rem0te
-  reading status, drills and runs against a loopback stand-in built from St0r's own fixtures (St0r ships a mock
-  UrBackup API, `scripts/demo/mock-urbackup-api.mjs`). Restore and test restore exist in St0r as drills and the
-  file browser, never as "restore over production".
+  reading status, drills and runs against a loopback stand-in from St0r's own fixtures (its mock UrBackup API,
+  `scripts/demo/mock-urbackup-api.mjs`). Restore and test restore exist in St0r as drills and the file browser,
+  never as "restore over production".
 
 ### Comet Backup
 
@@ -390,9 +371,9 @@ From Comet's public API reference
 ([docs.cometbackup.com/latest/api/api-methods](https://docs.cometbackup.com/latest/api/api-methods)):
 
 - **Authentication.** Every admin call is a `POST` with `Username` and `AuthType`: `Password`, `PasswordTOTP`,
-  `PasswordWebAuthn`, `TOTP`, `SessionKey`, or a personal API token (`Token`). A token inherits its admin's
-  permissions, checked live on every request. Many write and configuration methods refuse token
-  authentication. Tenant administrators cannot call some top-level methods.
+  `PasswordWebAuthn`, `TOTP`, `SessionKey`, or a personal API token (`Token`), which inherits its admin's
+  permissions, checked live on every request. Many write and configuration methods refuse a token; tenant
+  administrators cannot call some top-level methods.
 - **Read methods that accept a token:**
   - `/api/v1/admin/list-users-full`: users, devices, protected items, retention and schedules in each profile;
   - `/api/v1/admin/get-jobs-for-date-range`, `get-jobs-for-custom-search`, `get-job-properties`,
@@ -401,22 +382,22 @@ From Comet's public API reference
   - `/api/v1/admin/meta/webhook-options/get`;
   - `/api/v1/admin/dispatcher/list-active`.
 - **Recovery points.** `/api/v1/admin/dispatcher/request-vault-snapshots` (≥ 18.9.1) and `request-stored-objects`
-  (≥ 19.3.0). Both go through a **live connected device**.
+  (≥ 19.3.0), both through a **live connected device**.
 - **Restore.** `/api/v1/admin/dispatcher/run-restore` (≥ 17.9.3) and `run-restore-custom` (≥ 19.6.0) tell a live
   device to restore locally.
 - **Integrity.** `/api/v1/admin/dispatcher/deepverify-storage-vault`.
-- **No test-restore or dry-run method.** A drill would be `run-restore-custom` to an isolated path on a device,
-  and Rem0te could not check the restored data without the agent.
+- **No test-restore or dry-run method.** A drill would be `run-restore-custom` to an isolated path on a device;
+  Rem0te could not check the restored data without the agent.
 - **What validates first.** Read-only job history and protected items, against a loopback stand-in shaped from
-  the reference. No Comet server is available, and the server is licensed.
+  the reference. No Comet server is available; it is licensed.
 
 ### Recommendation (decisions 17 and 19)
 
-St0r first, if the owner agrees to add a read-only token to St0r. Both ends are the owner's, and its statuses
-already separate completion, integrity and verified restore. Comet second, read-only.
+St0r first, if the owner adds a read-only token to St0r: both ends are the owner's, and its statuses already
+separate completion, integrity and verified restore. Comet second, read-only.
 
-Neither provider offers controlled **failover or failback** of a workload. The nearest is St0r's isolated boot
-drill on Proxmox, through Depl0y. So standby is shown as **readiness only** until decision 20.
+Neither provider offers controlled **failover or failback** of a workload; the nearest is St0r's isolated boot
+drill on Proxmox, through Depl0y. So standby is **readiness only** until decision 20.
 
 ### Item 9, sub by sub
 
@@ -437,27 +418,26 @@ drill on Proxmox, through Depl0y. So standby is shown as **readiness only** unti
 ## The terminal and file transfer design
 
 The owner's 2026-11-21 decision reverses invariants, as §41, §62, §67, §75 and §76 did. The implementing pull
-request gets its own invariant section and must change the named sections' wording in the same commit.
+request gets its own invariant section and changes the named sections' wording in the same commit.
 
-This is the audit's design sketch, written before implementation started. **Where 0.77.0 *Conduit* and 0.78.0
-*Courier* differ from it, those branches and their invariant sections are authoritative**, and this section
-should be brought in line when they merge.
+A design sketch written before implementation. **Where 0.77.0 *Conduit* and 0.78.0 *Courier* differ from it,
+they and their invariant sections are authoritative**; this section is to be brought in line when they merge.
 
 ### What it reverses
 
 | Invariant | Today | After |
 |---|---|---|
-| **§14, the closed catalog** | The agent runs only the twelve catalog actions, each with closed parameters, and the action package runs no process (Windows: only `shutdown.exe` and `wevtutil.exe` from System32) | The catalog stays closed **for actions**. The terminal is a separate session type, outside the catalog and its signer path, with its own package and its own invariant section. §14's list does not grow, and no action can start a shell |
+| **§14, the closed catalog** | The agent runs only the twelve catalog actions, each with closed parameters, and the action package runs no process (Windows: only `shutdown.exe` and `wevtutil.exe` from System32) | The catalog stays closed **for actions**. The terminal is a separate session type, outside the catalog and its signer path, with its own package and invariant section. §14's list does not grow; no action can start a shell |
 | **"The agent runs no process"** (§32's action package, §61's `svcproc_windows.go`, §64's `retire.go`) | Each exec site is named and fixed | One new exec site, in the terminal package only: System32 `cmd.exe` or `powershell.exe`, by absolute path, as an argument array, inside a pseudo-console. Every other package keeps "runs no process" |
-| **§39, one constant command line** | A script runs through a fixed wrapper; nothing in a plan becomes a command | It holds for scripts, unchanged. In a terminal the technician's keystrokes reach a shell. That is the point of a terminal, and it is what is reversed, for this session type only. The shell's own command line is still constant: no argument from the portal reaches `CreateProcess` |
+| **§39, one constant command line** | A script runs through a fixed wrapper; nothing in a plan becomes a command | Unchanged for scripts. In a terminal the technician's keystrokes reach a shell: that is what is reversed, for this session type only. The shell's own command line is still constant: no argument from the portal reaches `CreateProcess` |
 
 ### What keeps the rest intact
 
-- **A distinct capability.** `computers:terminal` opens a terminal and `computers:file_transfer` moves files.
-  Neither is implied by `computers:edit` or `support:chat`. Presets get a `terminal` control, default `off` for
+- **A distinct capability.** `computers:terminal` opens a terminal, `computers:file_transfer` moves files;
+  neither is implied by `computers:edit` or `support:chat`. Presets get a `terminal` control, default `off` for
   L1–L3.
-- **One computer, short-lived.** The portal signs a terminal grant with Ed25519, under its own prefix
-  (`rem0te-terminal-grant-v1\n`). The grant names:
+- **One computer, short-lived.** The portal signs a terminal grant with Ed25519 under its own prefix
+  (`rem0te-terminal-grant-v1\n`), naming:
   - one computer and its RustDesk ID;
   - the technician;
   - the shell (`cmd` or `powershell`) and the identity;
@@ -465,37 +445,37 @@ should be brought in line when they merge.
   - a maximum length (default 60 minutes, at most 240) and an idle limit (default 15 minutes).
 
   The agent verifies it against keys from the signed release metadata, as for MSA (§82: published by
-  `rem0te-signed-publish`, never sent by the portal). Its replay set makes it single-use.
-- **What this trusts, stated.** The portal signs terminal grants itself, not the approval signer. A compromised
-  portal can open a terminal, as it can launch a Legacy session today. The owner asked for a fresh confirmation,
-  not a second approver.
+  `rem0te-signed-publish`, never sent by the portal); its replay set makes it single-use.
+- **What this trusts, stated.** The portal signs terminal grants itself, not the approval signer, so a
+  compromised portal can open a terminal, as it can launch a Legacy session today. The owner asked for a fresh
+  confirmation, not a second approver.
 - **The fresh confirmation.** `assertFresh` naming `terminal.open`, after scope, the capability,
   `assertAssigned` (§70), Windows, `runsSignedAgent` (§64) and containment, and before the audit row and the
   grant. File transfer has its own key, `files.transfer`.
-- **Containment.** The `remote` pause stops both, at the portal (no grant) and on the computer (the agent
-  checks its signed pause before starting, as §16 requires of actions). A new pause kind is not needed: the
-  label already reads "remote connections and chat" and becomes "remote connections, terminals, file transfer
-  and chat". Setting the pause revokes open sessions on the next poll, as it does MSA grants (§83).
+- **Containment.** The `remote` pause stops both, at the portal (no grant) and on the device (the agent checks
+  its signed pause before starting, as §16 requires of actions). No new pause kind: the label "remote
+  connections and chat" becomes "remote connections, terminals, file transfer and chat". Setting the pause
+  revokes open sessions on the next poll, as for MSA grants (§83).
 - **Audit.** `TERMINAL_OPENED` is written with `logOrFail` before the grant: ids, shell, identity, limits and
   the reason. `TERMINAL_CLOSED` records why: ended, expired, idle, revoked, paused, disconnected or failed.
   - File transfer: `FILE_TRANSFERRED` per file, with direction, name (through the existing name sanitiser),
     size, SHA-256 and outcome.
   - Audit meta never carries terminal input or output.
-- **Output and history.** Proposed: off at first, nothing stored and the browser holding the only copy; later a
-  per-business setting, shown to the technician at open:
+- **Output and history.** Proposed: off at first, the browser holding the only copy; later a per-business
+  setting, shown to the technician at open:
   - retention days within fixed bounds;
   - redaction on the agent and again in the portal, as §39 does;
   - reading needs its own capability, not `computers:view`.
 - **Transport. Never a listener on the computer.**
-  - The agent learns of a pending grant from its authenticated heartbeat (a flag, as `msaPoll` is). A first release can accept
-    heartbeat-interval latency to start, and the console says so.
-  - The agent then opens **one outbound TLS WebSocket** to the pinned portal, authenticated with the device
-    secret and the grant id. The portal relays it to the technician's browser over the console's own session.
+  - The agent learns of a pending grant from its authenticated heartbeat (a flag, as `msaPoll` is). A first
+    release can accept heartbeat-interval latency to start, and the console says so.
+  - It then opens **one outbound TLS WebSocket** to the pinned portal, authenticated with the device secret and
+    the grant id; the portal relays it to the technician's browser over the console's own session.
   - An always-on long-poll for faster starts is a later, measured option.
   - Nothing listens on the computer, and nothing goes through RustDesk.
-- **The process tree dies with the session.** The shell runs in a job object with kill-on-close. The agent
-  closes it at expiry, idle, revocation, the pause, the agent's own restart, or a dropped WebSocket (after a
-  30-second reconnect grace that reuses the same grant, never a new one).
+- **The process tree dies with the session.** The shell runs in a job object with kill-on-close, closed at
+  expiry, idle, revocation, the pause, the agent's own restart, or a dropped WebSocket (after a 30-second
+  reconnect grace on the same grant, never a new one).
   - The lab must prove no process survives each case, including a child that detaches (`start`,
     `Start-Process`).
   - Unlike RustDesk's persistent terminal, nothing outlives the session.
@@ -507,14 +487,13 @@ should be brought in line when they merge.
   | The signed-in user | The customer's own context | Acts as the customer; no one is signed in on a server or at the logon screen; its rights vary from computer to computer |
   | A low-privilege identity that is not the customer: Windows' built-in `LOCAL SERVICE` (no password exists to manage), or the dedicated `rem0te-run` account already decided for scripts (2026-11-16) | Least privilege; works unattended; never the customer | Cannot change system settings; what it can read must be proven in the lab |
 
-  **Decided (owner, 2026-11-21):** the first terminal, 0.77.0 *Conduit*, runs the shell **as SYSTEM**, named
-  as SYSTEM before it opens and in its title bar. Least privilege is **planned** as a later step: one of the
-  two low-privilege identities above, chosen after the lab shows what `LOCAL SERVICE` can read, and run-as the
-  signed-in user. This page had recommended a low-privilege default first. The owner chose SYSTEM so the
-  terminal is useful at once, and the fresh confirmation (`terminal.open`, default `ask`) is what stands in
-  front of it.
-- **File transfer** (0.78.0 *Courier*, in progress) follows Design B as decided on 2026-11-16, brought forward.
-  This page's sketch, for the record:
+  **Decided (owner, 2026-11-21):** 0.77.0 *Conduit* runs the shell **as SYSTEM**, named as such before it
+  opens and in its title bar. Least privilege is **planned**: one of the two low-privilege identities above,
+  chosen after the lab shows what `LOCAL SERVICE` can read, and run-as the signed-in user. This page had
+  recommended a low-privilege default; the owner chose SYSTEM so the terminal is useful at once, with the fresh
+  confirmation (`terminal.open`, default `ask`) in front of it.
+- **File transfer** (0.78.0 *Courier*, in progress) follows Design B (decided 2026-11-16), brought forward.
+  The sketch, for the record:
   - Download (B1) comes before upload (B3), with separate permissions for each direction.
   - Every file has a size limit per business (default 100 MB, a hard ceiling), and a session has a total.
   - Every file is hashed on the agent before it moves and checked on arrival.
@@ -524,11 +503,9 @@ should be brought in line when they merge.
 
 ### Decision 14a: how `terminal.open` asks
 
-**Decided: (b), default `ask`** (the owner's "ok, go", 2026-11-21). The reasoning is kept here.
-
 The owner wrote "maybe 2fa for dos/powershell". Since 0.64 every catalog key defaults to `off` (§62), so a new
-key with the ordinary default would **not ask on a fresh install**, and the
-owner's "maybe" would be met only if someone turned it on.
+key with the ordinary default would **not ask on a fresh install**, and the owner's "maybe" would be met only if
+someone turned it on.
 
 | Option | Effect | Cost |
 |---|---|---|
@@ -536,8 +513,8 @@ owner's "maybe" would be met only if someone turned it on.
 | (b) **Default `ask`**, one of the few | Asks unless a Platform Admin turns it off, which itself needs `confirm.relax` | A narrow exception to 0.64's "every key defaults off". §62's `DEFAULTS` already come from each catalog entry, so it is data, not a new mechanism |
 | (c) Always ask: join `passkey.manage`, `fresh.auth.passkey` and `confirm.relax` | Can never be turned off | §62's always-ask set grows from three to four |
 
-**Decided:** (b) for `terminal.open`. `files.transfer` takes the catalog default, `off`, because the owner asked
-for the confirmation on the terminal only. Whether a later, separate *SYSTEM versus least-privilege* choice
+**Decided: (b), default `ask`, for `terminal.open`** (the owner's "ok, go", 2026-11-21). `files.transfer` takes
+the catalog default, `off`, because the owner asked for the confirmation on the terminal only. Whether a later, separate *SYSTEM versus least-privilege* choice
 should always ask (c) is open until run-as-user ships.
 
 ## Conflicts with existing invariants
@@ -559,33 +536,33 @@ Decisions **1–7** are the seven in [rmm-expansion-audit.md](rmm-expansion-audi
 
 | # | Decision (its conflict there) | Options | Decision |
 |---|---|---|---|
-| 1 | A lighter approval tier for read-only scripts (conflict 1) | (a) none: read-only checks go in the diagnostics catalog, everything else through the allowlist; (b) a lighter tier | **Decided (owner, 2026-11-21): (a)** |
-| 2 | Who may stop a running script (conflict 3) | (a) portal-authenticated: a compromised portal can only stop things; (b) signed like the pause (§16) | **Decided (owner, 2026-11-21): (a)** |
-| 3 | ClientSt0r requesting the ten `integration: false` actions (conflict 4) | Open some per action, or none | **Decided (owner, 2026-11-21): console only for now.** All ten stay `integration: false`; §14 unchanged |
+| 1 | A lighter approval tier for read-only scripts (conflict 1) | (a) none: read-only checks go in the diagnostics catalog, everything else through the allowlist; (b) a lighter tier | **(a)** |
+| 2 | Who may stop a running script (conflict 3) | (a) portal-authenticated: a compromised portal can only stop things; (b) signed like the pause (§16) | **(a)** |
+| 3 | ClientSt0r requesting the ten `integration: false` actions (conflict 4) | Open some per action, or none | **console only for now.** All ten stay `integration: false`; §14 unchanged |
 | 4 | An interactive PowerShell terminal (conflict 6) | — | **Decided 2026-11-21** (earlier): it ships, cmd and PowerShell, background; decision 14, 0.77.0 *Conduit* |
-| 5 | Service recovery settings (conflict 8) | (a) read-only; (b) writable (reverses part of §61) | **Decided (owner, 2026-11-21): (a) read-only.** §61 unchanged |
-| 6 | An MSI/EXE catalog (conflict 9) | (a) none; (b) a pinned URL and SHA-256, no upload; (c) uploads (reverses §40) | **Decided (owner, 2026-11-21): (b)**, a pinned URL and hash with no upload route |
-| 7 | Widening §32 for macOS health reads (conflict 13) | (a) widen §32's read list; (b) wait for the signed macOS agent (A4) | **Decided (owner, 2026-11-21): (b)**. §32 unchanged |
+| 5 | Service recovery settings (conflict 8) | (a) read-only; (b) writable (reverses part of §61) | **(a) read-only.** §61 unchanged |
+| 6 | An MSI/EXE catalog (conflict 9) | (a) none; (b) a pinned URL and SHA-256, no upload; (c) uploads (reverses §40) | **(b)**, a pinned URL and hash with no upload route |
+| 7 | Widening §32 for macOS health reads (conflict 13) | (a) widen §32's read list; (b) wait for the signed macOS agent (A4) | **(b)**. §32 unchanged |
 
 New. **On 2026-11-21 the owner accepted every recommendation for decisions 8–20** ("accept all recs"); each row
 says what was decided. 11, 14 and 14a had been decided earlier the same day.
 
 | # | Decision | Options | Decision (recommendation accepted) |
 |---|---|---|---|
-| 8 | **Legacy computers.** RustDesk's terminal (SYSTEM with admin credentials), tunnel, file transfer and clipboard are open to anyone with the permanent password, and the console's policy settings for them are enforced by nothing | (a) leave Legacy unchanged and say so on the Connect dialog; (b) the signed agent applies a hardening baseline on Legacy computers (`enable-terminal=N`, `enable-tunnel=N`), which breaks MSA's promise that a Legacy computer is untouched; (c) refuse a Legacy launch when the business's policy asks for a control Legacy cannot enforce | **Decided (owner, 2026-11-21): (c) now**, the existing fail-closed pattern; (b) later as an opt-in per business |
-| 9 | **Combinations RustDesk cannot enforce** (one-way clipboard or files, size limits) in Managed control | (a) refuse the control session and offer view-only; (b) open it with the control turned fully off and tell the technician | **Decided (owner, 2026-11-21): (a) by default**; (b) only where the business says "stricter is acceptable" |
-| 10 | **A custom RustDesk client** for one-way clipboard and upload-only files | (a) none; (b) RustDesk Server Pro's custom-client generator; (c) an own AGPL-3.0 build | **Decided (owner, 2026-11-21): (a)**, no custom client. It still could not do technician → endpoint only, download only or a byte limit |
-| 11 | **File transfer**: RustDesk's in-session transfer or a background transfer by the agent | (a) RustDesk on/off only; (b) background transfer with per-direction permissions, size limits and per-file audit (Design B's model), RustDesk's in-session transfer governed by the session policy | **Decided (owner, 2026-11-21): (b), background transfer ships.** Shipped in 0.78.0 *Courier*: separate upload and download permissions, `files.transfer` defaulting to `off` |
-| 12 | **RustDesk's API-server audit hook** (connection and file audit posted to `api-server`) | (a) no; (b) the portal as `api-server`, behind its own flag. The same channel carries RustDesk's sync, which applies pushed settings ([managed-secure-access.md](managed-secure-access.md) §3.5) | **Decided (owner, 2026-11-21): (a)**. Background transfer (decision 11) gives per-file audit without it |
-| 13 | **Elevation mechanism** (C2) | (a) none; (b) a temporary local administrator from a signed action; (c) an external privilege manager | **Decided (owner, 2026-11-21): (a) now**. (b) after F1 (fixed in 0.78.1) and a threat model (roadmap 1.8), Windows only, Managed only, with its own invariant section |
-| 14 | **Terminal** (C1, settling decision 4) | (a) none; (b) RustDesk's terminal as a grant permission (it cannot give least privilege: console user or SYSTEM); (c) a native agent terminal | **Decided (owner, 2026-11-21): (c)**, cmd and PowerShell, background, on enrolled Windows computers with the signed agent. Shipped in 0.77.0 *Conduit*, which runs the shell **as SYSTEM**, shown as such; run-as-user and least privilege planned. RustDesk's terminal is closed wherever Rem0te sets RustDesk (F1, 0.78.1) |
-| 14a | **How `terminal.open` asks** | (a) catalog default `off`; (b) default `ask`; (c) always ask | **Decided (owner, 2026-11-21): (b), default `ask`** ([reasoning](#decision-14a-how-terminalopen-asks)) |
-| 15 | **Chat without an agent**, for support-link customers | (a) none; (b) a browser chat bound to the support request's one-time link | **Decided (owner, 2026-11-21): (a)**. Quick Connect and the tray cover it |
-| 16 | **Approval for destructive MDM and backup actions** (C6) | (a) a confirm key, default off; (b) always-ask; (c) a second person approves, as temporary access does | **Decided (owner, 2026-11-21): (c) plus (b)** |
-| 17 | **Providers on private networks** (C5) | (a) public DNS and TLS only; (b) an allow-listed private address; (c) push from the provider | **Decided (owner, 2026-11-21): (a)**, and (c) for St0r |
+| 8 | **Legacy computers.** RustDesk's terminal (SYSTEM with admin credentials), tunnel, file transfer and clipboard are open to anyone with the permanent password; the console's policy settings for them are enforced by nothing | (a) leave Legacy unchanged and say so on the Connect dialog; (b) the signed agent applies a hardening baseline on Legacy computers (`enable-terminal=N`, `enable-tunnel=N`), breaking MSA's promise that a Legacy computer is untouched; (c) refuse a Legacy launch when the business's policy asks for a control Legacy cannot enforce | **(c) now**, the existing fail-closed pattern; (b) later as an opt-in per business |
+| 9 | **Combinations RustDesk cannot enforce** (one-way clipboard or files, size limits) in Managed control | (a) refuse the control session and offer view-only; (b) open it with the control turned fully off and tell the technician | **(a) by default**; (b) only where the business says "stricter is acceptable" |
+| 10 | **A custom RustDesk client** for one-way clipboard and upload-only files | (a) none; (b) RustDesk Server Pro's custom-client generator; (c) an own AGPL-3.0 build | **(a)**, no custom client. It still could not do technician → endpoint only, download only or a byte limit |
+| 11 | **File transfer**: RustDesk's in-session transfer or a background transfer by the agent | (a) RustDesk on/off only; (b) background transfer with per-direction permissions, size limits and per-file audit (Design B's model), RustDesk's in-session transfer governed by the session policy | **(b), background transfer ships.** Shipped in 0.78.0 *Courier*: separate upload and download permissions, `files.transfer` defaulting to `off` |
+| 12 | **RustDesk's API-server audit hook** (connection and file audit posted to `api-server`) | (a) no; (b) the portal as `api-server`, behind its own flag. The same channel carries RustDesk's sync, which applies pushed settings ([managed-secure-access.md](managed-secure-access.md) §3.5) | **(a)**. Background transfer (decision 11) gives per-file audit without it |
+| 13 | **Elevation mechanism** (C2) | (a) none; (b) a temporary local administrator from a signed action; (c) an external privilege manager | **(a) now**. (b) after F1 (fixed in 0.78.1) and a threat model (roadmap 1.8), Windows only, Managed only, with its own invariant section |
+| 14 | **Terminal** (C1, settling decision 4) | (a) none; (b) RustDesk's terminal as a grant permission (it cannot give least privilege: console user or SYSTEM); (c) a native agent terminal | **(c)**, cmd and PowerShell, background, on enrolled Windows computers with the signed agent. Shipped in 0.77.0 *Conduit*, which runs the shell **as SYSTEM**, shown as such; run-as-user and least privilege planned. RustDesk's terminal is closed wherever Rem0te sets RustDesk (F1, 0.78.1) |
+| 14a | **How `terminal.open` asks** | (a) catalog default `off`; (b) default `ask`; (c) always ask | **(b), default `ask`** ([reasoning](#decision-14a-how-terminalopen-asks)) |
+| 15 | **Chat without an agent**, for support-link customers | (a) none; (b) a browser chat bound to the support request's one-time link | **(a)**. Quick Connect and the tray cover it |
+| 16 | **Approval for destructive MDM and backup actions** (C6) | (a) a confirm key, default off; (b) always-ask; (c) a second person approves, as temporary access does | **(c) plus (b)** |
+| 17 | **Providers on private networks** (C5) | (a) public DNS and TLS only; (b) an allow-listed private address; (c) push from the provider | **(a)**, and (c) for St0r |
 | 18 | **First MDM implementation** | Native Apple, Android Management API, or a third-party provider's API | ~~The interface and a stand-in first, then the owner's existing provider, read-only~~. **Superseded (owner, 2026-11-21): own MDM.** Rem0te is the Apple MDM server and the Android EMM; setup in Settings. The interface and stand-in (0.80) stay and become its drivers. See [own-mdm.md](own-mdm.md), which raises decisions 21–24. Request Android quota early |
-| 19 | **First backup provider** | St0r (needs a read-only token added to St0r) or Comet (read-only token methods exist) | **Decided (owner, 2026-11-21): St0r**, if the token is added; else Comet |
-| 20 | **Failover and failback** | (a) readiness only; (b) Rem0te orchestrates through Depl0y/Proxmox | **Decided (owner, 2026-11-21): (a)** |
+| 19 | **First backup provider** | St0r (needs a read-only token added to St0r) or Comet (read-only token methods exist) | **St0r**, if the token is added; else Comet |
+| 20 | **Failover and failback** | (a) readiness only; (b) Rem0te orchestrates through Depl0y/Proxmox | **(a)** |
 | 21 | **Android permitted use** ([own-mdm.md](own-mdm.md#owner-decisions-this-raises)) | (a) apply for quota as an MSP platform for customers; (b) Apple only | **Decided (owner, 2026-11-21, "accept recs"): (a)**: Android is for customers' devices (the MSP model) |
 | 22 | **Push signing route** | (a) own MDM vendor certificate; (b) mdmcert.download for the fleet | **Decided (owner, 2026-11-21): (a)**: the owner's own Apple Developer organization with the MDM CSR permission; mdmcert.download only for a first test device while the permission is pending |
 | 23 | **One push certificate or one per business** | (a) one per install; (b) one per business | **Decided (owner, 2026-11-21): (a)**: one APNs certificate per install (0.83's migration 0100 holds one row) |
@@ -593,29 +570,23 @@ says what was decided. 11, 14 and 14a had been decided earlier the same day.
 
 ## Roadmap
 
-Each line is one reviewable pull request. Within a phase, the quickest first unless a dependency says otherwise.
-None is deployed without the owner's explicit approval. **Blocked** names what it waits for. Phases are
-independent: MDM and backup do not wait for sessions.
-
-Every PR keeps the same test bar. *Unit* is a pure-module test in CI. *e2e* runs on a scratch API and database,
-never ports 3000/3001. *Lab* is a `windows-latest` job, which is Windows Server only.
+One reviewable pull request per line, quickest first within a phase unless a dependency says otherwise. None is
+deployed without the owner's explicit approval. **Blocked** names what it waits for. Phases are independent: MDM
+and backup do not wait for sessions. *Unit* is a pure-module test in CI; *e2e* runs on a scratch API and
+database, never ports 3000/3001; *Lab* is a `windows-latest` job, Windows Server only.
 
 ### The owner's priority: background terminal and file transfer
 
-The owner's priority (2026-11-21), first in the sequence, ahead of every phase below. Both have shipped:
-0.77.0 *Conduit* and 0.78.0 *Courier*. This page records them, and does not design them further than
-[the design sketch](#the-terminal-and-file-transfer-design).
+The owner's priority (2026-11-21), ahead of every phase below. Both have shipped (0.77.0 *Conduit*, 0.78.0
+*Courier*); this page designs them no further than [the design sketch](#the-terminal-and-file-transfer-design).
 
 | # | Pull request | Scope | Enforcing component | Tests | Evidence it can claim | State |
 |---|---|---|---|---|---|---|
 | T1 | **0.77.0 *Conduit*: background cmd/PowerShell terminal** | Windows, signed agent only. System32 `cmd.exe` and Windows PowerShell 5.1, **as SYSTEM, shown as such**; a fresh confirmation through `terminal.open` (default `ask`); the invariant reversals named above, under their own section | Signed agent + portal | Go unit; e2e on a scratch API; a Lab job (the shell starts, the process tree dies on expiry and disconnect) | Lab (Windows Server) at best; never a desktop or the fleet until run there | **Shipped (0.77.0)** |
 | T2 | **0.78.0 *Courier*: background file transfer** | To and from a computer, no screen session; separate upload and download permissions; `files.transfer` defaulting to `off` | Signed agent + portal | Go unit; e2e; Lab | Lab (Windows Server) at best | **Shipped (0.78.0)** |
 
-**Then**, as owner-directed follow-ups:
-- run-as the signed-in user and a least-privilege identity;
-- output retention as a per-business setting;
-- PowerShell 7;
-- consent and approval rules for the terminal.
+**Then**, as owner-directed follow-ups: run-as the signed-in user and a least-privilege identity; output
+retention as a per-business setting; PowerShell 7; consent and approval rules for the terminal.
 
 ### Phase 1: remote session controls
 
@@ -661,31 +632,31 @@ The owner's priority (2026-11-21), first in the sequence, ahead of every phase b
 ### The first pull request of each phase
 
 - **First of all: T1 and T2**, the owner's priority: shipped (0.77.0 *Conduit*, 0.78.0 *Courier*).
-- **Phase 1: 1.1**, the F1 fix: **0.78.1**. Small, inside the existing ceiling, and it closes RustDesk's terminal,
+- **Phase 1: 1.1**, the F1 fix (**0.78.1**): small, inside the existing ceiling, closing RustDesk's terminal,
   tunnel and restart on Managed computers before anyone turns `MSA_GRANTS` on. Next: 1.3 and 1.6 (unblocked by
   decisions 8 and 9), and 1.8 as docs.
-- **Phase 2: 2.1**, rollback and repeatability per catalog action (the terminal itself is T1), built as 0.79.0 *Tally*. Data and docs, no new surface. The library,
-  bulk and `@2` items already have a place in the previous audit's sequence.
-- **Phase 3: 3.1**, the MDM model and driver interface against a stand-in. It needs no account. Shipped as 0.80.0 *Tablet*. Next (own MDM, 2026-11-21): **M1**, the Settings wizard and Apple push
-  certificates, which needs no account either ([own-mdm.md](own-mdm.md#roadmap)).
+- **Phase 2: 2.1**, rollback and repeatability per catalog action (the terminal is T1), built as 0.79.0 *Tally*:
+  data and docs, no new surface. Library, bulk and `@2` are in the previous audit's sequence.
+- **Phase 3: 3.1**, the MDM model and driver interface against a stand-in, needing no account; shipped as 0.80.0
+  *Tablet*. Next (own MDM, 2026-11-21): **M1**, the Settings wizard and Apple push certificates, also needing no
+  account ([own-mdm.md](own-mdm.md#roadmap)).
 - **Phase 4: 4.2** is the quickest: monitor templates, no provider. **4.1** is the foundation for everything else.
 
 ## Corrections made in this release
 
 - **[managed-secure-access.md](managed-secure-access.md)** §3.12 says a control grant is "never a TCP tunnel or a
-  remote restart". True of the grant, not of RustDesk's behaviour (F1). A note now says so. In 0.78.1 the note
-  says what was fixed and how.
+  remote restart": true of the grant, not of RustDesk's behaviour (F1). A note there, pointing here, now says so;
+  in 0.78.1 it says what was fixed and how.
 
-Left for the implementing pull requests (they are console text in code, not docs):
+Left for the implementing pull requests (console text in code, not docs):
 
 - **`security-features.ts`** (`clipboard`, `file-transfer`) says RustDesk applies clipboard and file transfer
-  "on the technician's own client". It is the controlled side (`enable-clipboard`, `enable-file-transfer`) that
-  enforces them. The technician's client has its own toggles too, which only narrow. **Fixed in 0.78.1 (1.1)**,
-  together with the same wording in `presets.ts`, `access-policy.service.ts` and the Technician Access policy
-  panel.
+  "on the technician's own client". The controlled side (`enable-clipboard`, `enable-file-transfer`) enforces
+  them; the technician's client has its own toggles, which only narrow. **Fixed in 0.78.1 (1.1)**, with the same
+  wording in `presets.ts`, `access-policy.service.ts` and the Technician Access policy panel.
 
 ## GitHub
 
-The repository keeps no roadmap on GitHub. It has two issues, both closed, and no milestones. The *ClientSt0r
-Roadmap* project (owner agit8or1) holds 43 items, all from `agit8or1/clientst0r`, and none from rem0te. This page
-and [rmm-expansion-audit.md](rmm-expansion-audit.md) are the roadmap of record.
+No roadmap on GitHub: two issues, both closed, no milestones. The *ClientSt0r Roadmap* project (owner
+agit8or1) holds 43 items, all from `agit8or1/clientst0r`, none from rem0te. This page and
+[rmm-expansion-audit.md](rmm-expansion-audit.md) are the roadmap of record.

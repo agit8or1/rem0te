@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.321.3",
+  "version": "0.325.10",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 781,
-    "development": 88,
-    "testing": 46,
+    "items": 809,
+    "development": 86,
+    "testing": 45,
     "readiness": 6
   },
-  "tracked": 873,
-  "futureItems": 92,
-  "grades": 802,
+  "tracked": 900,
+  "futureItems": 91,
+  "grades": 830,
   "levels": {
     "implementation": {
-      "complete": 684,
+      "complete": 699,
       "substantial": 24,
       "partial": 10,
       "early": 2,
-      "not_started": 82
+      "not_started": 95
     },
     "testing": {
       "validated": 67,
-      "automated": 623,
-      "none": 112
+      "automated": 637,
+      "none": 126
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 735
+      "none": 763
     }
   },
   "builtUntested": [
@@ -669,11 +669,26 @@
     "sec.trust-contract",
     "sec.outbound-inventory",
     "sec.transparency-docs",
+    "sec.public-commitments",
     "sec.installation-health",
     "sec.session-authz-timing",
     "rel.release-assets-evidence",
     "rel.msz-source-evidence",
-    "docs.trust-pages-s3"
+    "docs.trust-pages-s3",
+    "sec.exec-contract",
+    "sec.apikey-live-standing",
+    "sec.strict-query-values",
+    "sec.error-log-hygiene",
+    "sec.file-intake-bounds",
+    "sec.authz-regression-matrix",
+    "sec.step-up-default-ask-four",
+    "rel.release-notes-range",
+    "rel.release-publishing-guide",
+    "auth.username-sign-in",
+    "sec.feature-security-contract",
+    "sec.release-decision",
+    "sec.control-matrix",
+    "sec.file-inventory"
   ],
   "incomplete": [
     "dm.agent-update (linux)",
@@ -793,7 +808,20 @@
     "sec.host-acceptance-owner-expiry",
     "sec.installation-backup-evidence",
     "sec.remote-ops-end-on-access-loss",
-    "agent.signed-pause-remote"
+    "sec.implicit-string-conversion",
+    "sec.action-retry-claim-lease",
+    "sec.redelivery-reauthorization",
+    "sec.rollout-cancel-step-plan",
+    "sec.csrf-origin-check",
+    "sec.session-idle-timeout",
+    "sec.secrets-off-command-lines",
+    "sec.audit-denials",
+    "agent.signed-pause-remote",
+    "rel.first-security-advisory",
+    "docs.signin-screenshot-username",
+    "docs.api-reference-bundle-headroom",
+    "sec.release-decision-evidence",
+    "sec.control-matrix-gaps"
   ],
   "future": [
     {
@@ -1181,10 +1209,6 @@
       "reason": "Needs the owner to commission a qualified outside assessor; the proposed scope, exclusions, method and retest plan are in docs/security-transparency.md (0.318)."
     },
     {
-      "id": "sec.public-commitments",
-      "reason": "Business commitments need the owner's approved wording; 0.318 records the technical basis and the open decisions in docs/security-transparency.md."
-    },
-    {
       "id": "rel.os-code-signing",
       "reason": "Needs certificates and an owner decision on where signing keys live; download integrity is already covered by TUF signatures and SHA-256 pins."
     },
@@ -1271,10 +1295,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 252,
-      "development": 87,
-      "testing": 45,
-      "readiness": 5
+      "items": 275,
+      "development": 85,
+      "testing": 44,
+      "readiness": 4
     },
     {
       "id": "integrations",
@@ -1295,17 +1319,17 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 93,
-      "development": 98,
-      "testing": 60,
+      "items": 94,
+      "development": 97,
+      "testing": 59,
       "readiness": 25
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 68,
-      "development": 86,
-      "testing": 39,
+      "items": 72,
+      "development": 84,
+      "testing": 38,
       "readiness": 1
     }
   ],
@@ -7926,7 +7950,10 @@
     {
       "id": "sec.public-commitments",
       "area": "security",
-      "scope": "future"
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "rel.public-release-evidence-gap",
@@ -8001,6 +8028,118 @@
       "readiness": 0
     },
     {
+      "id": "sec.exec-contract",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.apikey-live-standing",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.strict-query-values",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.implicit-string-conversion",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.error-log-hygiene",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.file-intake-bounds",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.authz-regression-matrix",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.action-retry-claim-lease",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.redelivery-reauthorization",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.rollout-cancel-step-plan",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.csrf-origin-check",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.session-idle-timeout",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.secrets-off-command-lines",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-denials",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "agent.signed-pause-remote",
       "area": "security",
       "scope": "current",
@@ -8017,6 +8156,110 @@
       "id": "rel.signed-agent-provenance",
       "area": "releases",
       "scope": "future"
+    },
+    {
+      "id": "sec.step-up-default-ask-four",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rel.release-notes-range",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rel.release-publishing-guide",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rel.first-security-advisory",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "auth.username-sign-in",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "docs.signin-screenshot-username",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "docs.api-reference-bundle-headroom",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.feature-security-contract",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.release-decision",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.release-decision-evidence",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.control-matrix",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.control-matrix-gaps",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.file-inventory",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     }
   ]
 }

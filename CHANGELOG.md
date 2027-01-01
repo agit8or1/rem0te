@@ -5,6 +5,711 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.10] — 2027-01-01 · *Bastion*
+
+Fixes the code-scanning findings that pull request #461 added. The
+repository's own Semgrep gate and both CodeQL analyses passed. GitHub's
+separate code-scanning check failed on 14 new alerts, because it does not
+read inline `nosemgrep` annotations and judges only what is new on the
+merge ref.
+
+- **Fixed (8 alerts, all in tooling or tests, none reachable from the
+  product):**
+  - Two generators escaped `|` but not `\` in a markdown table cell, so a
+    backslash before a pipe could split the cell. These are
+    `gen-security-matrix.mjs` and `release-decision.mjs`'s job summary;
+    backslashes are now escaped first. The regenerated files are
+    byte-identical, and `unit-release-decision.mjs` gains a case that fails
+    on the old code.
+  - §340's check regex-escaped a key for `.` only. Its keys come from a
+    constant list, and the check means the same as before; the key is now
+    fully escaped.
+  - Two e2e suites picked an address offset with `randomBytes(1)[0] % 200`;
+    they now use `randomInt(200)`.
+  - A no-op `.replace` was removed from a unit test's expected value.
+- **False positives (8 alerts):** recorded with reasons in
+  `docs/security-scans.md` ("Triaged 2027-01-01"). None is dismissed on
+  GitHub; dismissing them is for the owner.
+
+Roadmap: no item moved
+
+## [0.325.9] — 2026-12-30 · *Bastion*
+
+Integration fixes after merging the owner's cs-r24 (0.321.2–0.321.3) into
+0.325.8.
+
+- **§348's reviewed count for `applocker_windows.go` is three.** The owner's
+  cs-r24 change runs AppLocker's three literal `powershell.exe` commands, each
+  with a context and timeout; 0.325.0's list still held the old one. The
+  paragraph says so. A pinned list changed, disclosed here.
+- **`e2e-collaboration` failed whenever no active grant key existed** (on the
+  base too). It created a retired key with `retiredAt` from the test's clock
+  and `createdAt` from the database's, a moment later, which breaks 0088's
+  `retiredAt >= createdAt` check. One timestamp now sets both. 101 passed.
+- **`e2e-route-object-scope`** sends the access-mode route a valid body:
+  0.325.3 made it a validated `SetAccessModeDto`, as the console already sends
+  it, so an empty body met the 400 before the scope's refusal. 1,323 passed.
+- **Five wrong statements corrected against the code** (found in 0.325.8's
+  trim):
+  - `updates.md` said Windows updates are reported "without installing them";
+    approved deployments and patch policies install them.
+  - `updates.md`'s flag table gave standard agents 0.15+ `reinstallAgent` for
+    any reinstall; since 0.202 it is only the migration to the signed agent.
+  - `technician-guide.md`: *Update agent* on a standard agent is refused since
+    0.202 (`STANDARD_AGENT_READ_ONLY`), and *End process* exists (0.45); the
+    tab paragraph said neither.
+  - `inventory.md`: the diagnostics catalog has 27 keys, not nine.
+  - `architecture.md`: the API runs no privileged command; the host helper
+    replaced its sudo grants in 0.185.
+
+Roadmap: no item moved
+
+## [0.325.8] — 2026-12-30 · *Bastion*
+
+Patch release within 0.325. It integrates 0.322 to 0.325 onto 0.321.1, makes
+the route object-scope suite pass again, and brings the in-app documentation
+bundle back under §231's bound. No migration, no API or console change.
+
+**Integration.** The R25 branch carries, on top of 0.321.1: batch U (0.322
+*Hasp*: four confirmations ask by default on a new installation, the owner's
+public commitments, release publishing steps), batch V (0.323 *Moniker*:
+sign in with a username), batch W1 (0.324 *Rampart*: development instructions
+with a feature security contract, a release decision record, stack profiles
+with a control-to-test matrix, and a file inventory) and batch W2 (0.325.0 to
+0.325.7 *Bastion*: the defensive coding audit and its fixes).
+
+**The route object-scope suite passes again.** `e2e-route-object-scope.mjs`
+sends a request to every object route as a person of another business and
+expects the scope to refuse it, and it failed eight checks. `POST /proxmox/guests/:id/ct-policy`
+(0.311.4) and `POST /endpoints/:id/linux-packages/software` (0.315.0) had no
+valid body in the suite, so the body's 400 answered before the scope was
+reached; both now get a valid body, so the refusal checked is the scope's.
+The installation-health exception revoke route (0.319) had no fixture of
+business B to aim at; the suite now creates one, owned by business B's
+owner. On a scratch database: 1,323 passed, 0 failed (was 8 failed). Nothing
+in the API changed.
+
+**The documentation bundle is back under its bound by tightening wording,
+not by raising the bound.** After the 0.322 to 0.325 merges,
+`apps/web/lib/docs-content.generated.ts` was 5,335,051 bytes, and
+`check-security-invariants.mjs` failed §231 (the bundle must stay below
+5,333,333 bytes, so that 1.5 times it stays under Semgrep's 8,000,000-byte
+`--max-target-bytes`). The bound is unchanged and no check was edited. Seven
+pages not touched by 0.316.1 were reworded, as in 0.304.2 and 0.316.1: cut
+sentences that repeated a nearby table or paragraph, screenshot keys that
+repeated the text beside them, "until 0.x" history the changelog already
+holds, and wordy phrasing. Every fact, number, limit, warning, security
+statement, "not proven" sentence, heading and anchor is kept. Bundle bytes cut
+per page: `inventory` (5,124), `updates` (3,859), `technician-guide` (3,692),
+`monitoring` (3,342), `session-maintenance-mdm-backup-audit` (3,231),
+`troubleshooting` (1,556) and `rmm-expansion-audit` (1,389). The bundle is now
+5,312,858 bytes (22,193 less), about 20 KB under the bound. Text that scripts
+and tests read (the repair commands in `troubleshooting.md`, the pinned
+headings in `monitoring.md` and `updates.md`) was left as it was.
+
+Several statements in those pages disagree with the code and were left for
+their own change: `updates.md` says Rem0te reports pending Windows updates
+without installing them (approved patch installs exist), and its automatic
+update table still lists `reinstallAgent` for standard agents, which are
+read-only from 0.202; `technician-guide.md` offers *Update agent* on a
+standard agent (refused as `STANDARD_AGENT_READ_ONLY` since 0.202) and says
+ending a process is not offered, against its own tab table; `inventory.md`
+says the diagnostics catalog has nine keys (it has 27).
+
+Roadmap: no item moved
+
+## [0.325.7] — 2026-12-30 · *Bastion*
+
+A follow-up to 0.325.2's API-key fix. No change to the API itself. No
+migration.
+
+`unit-auth-session-mfa.mjs` (CI) runs `ApiKeysService.resolveBearer`
+against an in-memory database double. That double's key row had no platform
+container, so after 0.325.2 every key looked disabled. Three of its cases
+failed: a valid key, the record of its use, and a Platform Admin's key.
+CI's check job would have failed on 0.325.2.
+
+The double now carries the container, and the suite gains a case for a key
+in a disabled container. Nothing was weakened: the old cases still expect
+what they did.
+
+Tests: `unit-auth-session-mfa.mjs` (96 passed, 0 failed).
+
+Roadmap: `sec.apikey-live-standing` (note updated, still complete)
+
+## [0.325.6] — 2026-12-30 · *Bastion*
+
+An authorization regression library, from the owner's defensive-coding
+directive (its §27). No migration.
+
+**`e2e-authz-matrix.mjs` (`sec.authz-regression-matrix`, run-e2e.sh).**
+This is a table-driven suite. Seven identities are checked against two
+devices, their own business's and another's:
+- anonymous;
+- an end user;
+- a technician;
+- a business owner;
+- a Platform Admin;
+- an API key;
+- a temporary grant.
+
+**Refused writes leave no trace.** The suite sends writes the caller has no
+right to make: access mode, a tag, an action request, and cancelling
+another business's queued action. For each, it proves that the device row
+is unchanged, no tag was written, no action job was queued and the other
+job is still approved.
+
+**Changes take effect on the next request.** Each of these refuses the very
+next request:
+- an API key's creator demoted;
+- an API key revoked;
+- an API key expired;
+- an API key's platform container disabled (the 0.325.2 fix);
+- a technician's capabilities removed;
+- a session signed out;
+- a temporary grant's window closed.
+
+**Safe errors.** Malformed list parameters get a 400 naming them (the
+0.325.3 fix). An error body never echoes a query string, and neither does
+the log (the 0.325.4 fix). The three device bodies refuse non-text values.
+
+**Found by the matrix and fixed here (§351).** The router's own 404
+message ("Cannot GET /…") repeated the full URL, query string included,
+in the error body. 0.325.4 had removed the query string from `path` only.
+The filter now rebuilds that message from the path alone. The §351 check
+and the search check now require the URL as received, read once, with its
+query string removed. That is stricter than 0.325.4's form and is disclosed
+here.
+
+**Lint fixes for 0.325.3 and 0.325.4's files.** The query date check uses
+two simple patterns in place of one nested pattern (eslint
+`security/detect-unsafe-regex`). The two control-character regular
+expressions carry a reasoned `no-control-regex` disable, as the repository's
+others do.
+
+Argument separation is proven by the §348 unit. Queue retries re-authorize
+the live requester through `createPlan` (§110, covered by
+`e2e-action-retry`). Neither is repeated here.
+
+Tests: the new suite, wired into `run-e2e.sh`. The §349 check now also
+requires the matrix.
+
+The audit's other findings are recorded as roadmap items, not fixed here.
+Each needs an owner decision, a lab run or a broader change:
+- a stale retry claim is never released;
+- an already dispatched plan is re-delivered without re-authorization;
+- cancelling a rollout may leave its step plan live (a suspicion);
+- no Origin check on cookie-authenticated writes;
+- no session idle timeout;
+- secrets on process command lines;
+- no audit row for a refused console request.
+
+Roadmap: `sec.authz-regression-matrix` (new, complete), `sec.action-retry-claim-lease`, `sec.redelivery-reauthorization`, `sec.rollout-cancel-step-plan`, `sec.csrf-origin-check`, `sec.session-idle-timeout`, `sec.secrets-off-command-lines`, `sec.audit-denials` (new, not started)
+
+## [0.325.5] — 2026-12-30 · *Bastion*
+
+Downloads and uploads that came in without bounds now have them. This is
+part of the owner's defensive-coding directive (its §16 and §18). No
+migration.
+
+**The RustDesk client cache download (`sec.file-intake-bounds`, §351).**
+The server caches the client and hands it to people who run it. Until now
+the download:
+- followed any redirect;
+- had no timeout and no size cap;
+- shared one temporary file between two requests for the same version;
+- left a stream error unhandled.
+
+It now has a 10-minute deadline, a 60-second stall timeout and a 256 MB cap.
+It writes to an exclusive temporary file of its own at 0600, which becomes
+0644 only after the digest check. A redirect is followed only to GitHub's
+download hosts, over https.
+
+With no published digest the file is still cached unverified, as §179
+documents. The client scripts' Authenticode check covers that case.
+
+**The branding logo upload.** The uploaded file is now held in memory and
+judged by its bytes, as chat attachments are. It is named after what it
+actually is, then written to its own file and renamed into place. Before,
+it was streamed into the served directory under the extension of whatever
+type the browser claimed.
+
+Tests: new `§351` file cases in `unit-defensive-contracts.mjs` (CI): the
+redirect rule, the bounds and the byte check. The logo route has no
+behavioural test of its own; it is reachable by a Platform Admin only.
+
+Roadmap: `sec.file-intake-bounds` (new, complete)
+
+## [0.325.4] — 2026-12-30 · *Bastion*
+
+Errors and logs no longer carry query strings, and each log entry is one
+line. This is part of the owner's defensive-coding directive (its §20). No
+migration.
+
+**No query string in an error log or an error body
+(`sec.error-log-hygiene`, §351).** Several links carry their token in the
+query string: install and enrolment links, invites and the MDM callback.
+Until now, any 5xx on one of them wrote the full URL, token included, to the
+API log. Every error body also echoed it back in `path`. Only search kept
+its query out of the log. `GlobalExceptionFilter` now logs and returns the
+path alone, bounded, with control characters escaped.
+
+**Disclosed: the search check (section 28 of the script, "never logs the query") was
+widened.** It now requires the path-only form for every route. That is
+stricter than before.
+
+**One log entry is one line.** Both entry points now log through
+`SafeConsoleLogger`: the API and the integration worker. It writes CR, LF,
+other control characters and the Unicode line separators in a message as
+`\xNN`. The log is plain text, and messages often carry text a device or a
+peer supplied. A newline in that text could start a line that looked like
+the API's own. A stack trace still keeps its lines.
+
+Tests: new `§351` section in `unit-defensive-contracts.mjs` (CI).
+
+Roadmap: `sec.error-log-hygiene` (new, complete)
+
+## [0.325.3] — 2026-12-30 · *Bastion*
+
+List routes now refuse malformed query values instead of passing them to
+the database. Routes that accepted any JSON body now validate it. This is
+part of the owner's defensive-coding directive (its §15). No migration.
+
+**Strict list parameters (`sec.strict-query-values`, §350).** The new
+`common/query-params.ts` reads `page`, `limit`, `days`, dates, `status` and
+bounded text as exactly the shape each route documents. Anything else gets
+`400 BAD_QUERY`, with a message naming the parameter. That covers:
+- a repeated key;
+- a value that is not a whole number;
+- a page or limit below 1;
+- an unreadable date;
+- an unknown status.
+
+The affected routes are:
+- the device list;
+- notes;
+- sessions and their statistics;
+- the audit log;
+- Quick Connect history;
+- the public computers list (both paging modes).
+
+Before this, a malformed value reached the database as NaN, a negative
+offset, an Invalid Date or an unknown enum value, and came back as a 500.
+A negative limit could silently reverse a page, and notes had no page-size
+ceiling at all. Notes now cap at 100. A limit above a route's documented
+page size is still brought down to that size.
+
+**Validated bodies.** Three device routes took an inline body type, which
+the ValidationPipe does not check: access mode, password and TRMM link. So
+any JSON value reached the service: an unknown access mode hit the database
+(a 500), and an object sent as the password hit the cipher. Each route now
+takes a DTO:
+- access mode accepts only its two values;
+- the password must be text of at most 128 characters, or null or absent to
+  clear it;
+- the TRMM link takes two bounded ids.
+
+The device create, update, tag and grant DTOs now bound every text field.
+The TRMM resolve query reads each value once, with a length limit.
+
+Found and not fixed here: the global ValidationPipe's implicit conversion
+turns a number or an object sent for a string field into text before
+validation runs. Changing that touches every DTO, so it is recorded as
+`sec.implicit-string-conversion`.
+
+`docs/PUBLIC-API.md` documents the 400.
+
+Tests: new `§350` section in `unit-defensive-contracts.mjs` (CI). It covers
+the helpers, and runs the real ValidationPipe with main.ts's options over
+the new DTOs.
+
+Roadmap: `sec.strict-query-values` (new, complete), `sec.implicit-string-conversion` (new, not started)
+
+## [0.325.2] — 2026-12-30 · *Bastion*
+
+An API key now stops working the moment its platform container is
+disabled. This is part of the owner's defensive-coding directive (its §17).
+No migration.
+
+**Disabled containers now refuse their keys (`sec.apikey-live-standing`,
+§349).** Every request reads a key's standing from the database:
+- the key itself: refused once revoked or expired;
+- its business: refused once inactive or archived;
+- its creator: refused once suspended, or no longer an owner of the key's
+  business.
+
+Owner is the highest business role. So a key's rights are its scopes, held
+only while its creator still has those rights: the intersection the
+directive asks for.
+
+What was missing was the platform container. Disabling a container already
+refused its people at sign-in and on every request, but their API keys kept
+working while the business row stayed active. `resolveBearer` now refuses
+those keys too.
+
+The new §349 check pins the order of the refusals and that nothing caches
+them. `docs/PUBLIC-API.md` lists the reasons a key is refused.
+
+Tests: new `§349` section in `unit-defensive-contracts.mjs` (CI), with one
+case per refusal against a database double.
+
+Roadmap: `sec.apikey-live-standing` (new, complete)
+
+## [0.325.1] — 2026-12-30 · *Bastion*
+
+The execution contract at the launcher's last boundary (`sec.exec-contract`,
+§348). No migration.
+
+**The launcher now checks what it puts on RustDesk's command line.** The
+peer ID and the `--config` value come from the launcher's own server, and
+each was already passed as a single argument with no shell. Even so, a value
+that began with `-` would have been read as another option. Now the peer ID
+must match the server's own launch-ID shape (6 to 32 letters, digits, `_` or
+`-`, starting with a letter or digit). The config must be printable ASCII
+with no spaces, at most 2 KB, starting with a letter. Anything else is
+refused before RustDesk starts, with a message saying so. This is defence in
+depth; no server path was found that would issue such a value.
+
+Tests: new unit tests in `launch.rs` (`cargo test --lib`, CI). **They were
+not run locally (no Rust toolchain on this host)**; CI's launcher job is
+the first run.
+
+Roadmap: `sec.exec-contract` (note updated, still complete)
+
+## [0.325.0] — 2026-12-30 · *Bastion*
+
+The owner's defensive-coding directive of 2026-12-30, applied to Rem0te's own
+code as an audit with fixes. Minor release opening 0.325 (*Bastion*). This
+first release is the execution contract (§13 of the directive). No
+migration.
+
+**Every process start is on a reviewed list (`sec.exec-contract`, §348).**
+The audit inventoried each place first-party code starts a process: five
+files in the API, none in the web app's runtime, 25 Go files in the agent
+and workers, and the launcher's two RustDesk starts. Each was checked for a
+fixed program, an argument array, no shell, a controlled environment and
+directory, a timeout, an output cap and its exit status. A new
+`check-security-invariants.mjs` section, §348, pins that inventory with each
+file's count, so a new exec site fails CI until it is reviewed and listed.
+
+Found and fixed:
+
+- **API host-tool reads ran by name, with the API's environment.** The server
+  status page's disk and service reads, the RustDesk server version reads and
+  the heartbeat's hbbs peer read looked their tool up through PATH and passed
+  the child the API's whole environment, which holds its database URL and
+  secrets. The version reads also had no timeout or output cap, so a hung
+  binary held the request open. All of them now go through
+  `common/fixed-exec.ts` (`runFixed`). It starts only an absolute program on
+  a short allowlist, with an argument array and no shell, a minimal
+  environment, a fixed working directory, a timeout that kills and an output
+  cap. A missing or hung tool comes back as a reason, not an exception. The
+  winget index read keeps its own call but uses the absolute tool, the
+  minimal environment and a killing timeout.
+- **Two agent reads of RustDesk could wait forever.** The identity read used
+  by device actions, and the version read on the install and update path,
+  now stop after 30 and 60 seconds. They were compiled for Windows with
+  `go vet`; neither has run on a real Windows computer.
+
+**Disclosed: two checks changed in this commit, both made stricter.**
+- The hbbs-snapshot check now counts the one `runFixed(SQLITE3_PATH, …)` call.
+- The winget-index check now requires the absolute tool, the minimal
+  environment and the killing timeout.
+
+In `.scan-exceptions.json`, the two triaged semgrep exceptions for the
+moved API sites became one entry for `common/fixed-exec.ts`.
+
+Tests: `unit-defensive-contracts.mjs` (new, CI) checks the following:
+- a program given by name, one not on the list, or a NUL argument is
+  refused before any process starts;
+- shell syntax in an argument reaches the program as literal text;
+- a non-zero exit comes back as a status;
+- too much output, or a program that never finishes, is stopped.
+
+Roadmap: `sec.exec-contract` (new, complete)
+
+## [0.324.0] — 2026-12-30 · *Rampart*
+
+The rem0te part of the owner's security directive of 2026-12-30 (batch W1):
+development instructions with a feature security contract, a release decision
+record, stack profiles with a control-to-test matrix, and a file inventory.
+Minor release opening 0.324. **Unreleased**: production runs 0.233.8. No
+migration, no API or console change, no new dependency. Four new invariant
+sections (§344–§347). The in-app docs bundle does not grow: every new page is
+in `NOT_IN_APP`.
+
+**Every feature carries a security contract (`sec.feature-security-contract`,
+§344).** `docs/feature-security-contract.md` is the template a pull request
+fills in for any new feature, route, job, agent action, outbound call or
+stored secret: authorization, input contract, side effects, failure
+behaviour, secret handling, tests and exceptions, with the approved
+interfaces (`@RequireCapability`, `@ObjectScope`, `@StepUp`, `@RateLimit`,
+`secret-box`, the signed action catalog, the outbound inventory), the test
+commands, the decision rules and the exception process. The new
+`.github/pull_request_template.md` has the section, the release checklist and
+the §11 report headings. `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md` and
+`.github/SECURITY.md` gain a short section each (extended, not rewritten):
+generated code and AI edits get the same controls. §344 checks the files,
+their headings, the references and that none names a private path; it cannot
+check that a pull request filled the contract in.
+
+**Release decision record (`sec.release-decision`, §345).**
+`scripts/release-decision.mjs` writes one JSON decision per commit: allowed
+actions (tag a release candidate, publish, deploy), failed controls,
+evidence references, expiry (24 hours, or 48 after the oldest passing run),
+the exact reason and the next safe action. It is bound to the repository,
+commit, base, workflow and run, a policy digest (SHA-256 over
+`check-security-invariants.mjs`, `docs/security-invariants.md`,
+`.scan-exceptions.json` and every workflow file), the scanner pins, the
+lockfile digests and the artifact digest. Workflow runs count only through
+0.318's `overlayRun` (same repository and head repository, workflow, event,
+scope and SHA, never a pull request); this run's jobs count only from `needs`
+inside `ci.yml` on a push to `main`. Missing, skipped, cancelled,
+unavailable, pending, stale, failed or mismatched evidence never allows
+anything. `--verify` refuses a record for another commit (replay), a changed
+policy, lockfile or artifact, an expired or an edited one. `decisionSha256`
+is an integrity digest, not a signature. `unit-release-decision.mjs` (118
+cases, synthetic fixtures in `security/fixtures/release-decision/`) runs in
+the `check` job. **New CI job, advisory only, gating nothing:** `ci.yml`'s
+`release-decision` runs on pushes to `main` after `check`, `audit` and
+`installer` whatever their result, with `continue-on-error`, the workflow's
+read-only permissions, no secrets and no credentials persisted; the record
+goes to the step summary and a 30-day artifact, nothing back to the
+repository, and nothing needs the job. From inside `ci.yml` it cannot see the
+security scans or source evidence for the commit, so it reports those missing
+and denies publishing and deploying, which is the honest answer
+(`sec.release-decision-evidence`). It has not run on GitHub.
+`security/trust-inputs.json` lists it as `main.release-decision`, pending and
+unknown.
+
+**Stack profiles and the control-to-test matrix (`sec.control-matrix`,
+§346).** `security/stack-profiles.json` covers TypeScript, Go, Rust,
+PowerShell, POSIX sh, Python, SQL migrations and workflows: each tool's
+version, the file that pins it, rules, file types, command, CI job and step,
+and known limits (for example: the root `scripts/` are not linted, the Rust
+toolchain and the Postgres image are not pinned, no SQL linter).
+`security/control-matrix.json` maps 13 control areas of the directive to
+invariant sections, tests and CI steps: all 13 PARTIAL, each with its
+gaps; none is COMPLETE. `scripts/gen-security-matrix.mjs
+--check` (CI) fails when a pin is no longer in its file, a job or step is
+gone, a section or test does not exist, COMPLETE names a test CI does not
+run, or a short status lists no gaps. It writes
+`docs/security-stack-profiles.md`, `docs/security-control-matrix.md`,
+`security/control-matrix.csv` and `security/control-matrix.export.json`. The
+directive's own section text is not in the repository, so areas are named by
+subject. The parallel code-hardening audit (W2) had not reported; its results
+are not reflected.
+
+**File inventory (`sec.file-inventory`, §347).**
+`scripts/security-file-inventory.mjs` classifies every tracked file (4,027 at
+this commit, 32 categories, none unclassified) by
+`security/file-inventory-rules.json`: first-party code by component, tests and
+fixtures, documentation including what CI reads, generated files with their
+generator, the vendored Connect kit with its source, binaries, migrations,
+installers, workflows, infrastructure and configuration; 2,612 are read by a
+stack profile and each category says why the rest are not.
+`security/file-inventory.json` holds counts and per-category SHA-256 digests
+of the sorted paths, never the paths. `--check` (CI) fails on drift or an
+unclassified file: **every change that adds, moves or removes a tracked file
+must now regenerate it** (`node scripts/security-file-inventory.mjs`).
+
+Roadmap: `sec.feature-security-contract` (new, complete), `sec.release-decision` (new, complete), `sec.release-decision-evidence` (new, not started), `sec.control-matrix` (new, complete), `sec.control-matrix-gaps` (new, not started), `sec.file-inventory` (new, complete)
+
+## [0.323.0] — 2026-12-30 · *Moniker*
+
+**Sign in with a username (`auth.username-sign-in`, §342–§343), the owner's
+request of 2026-12-30: "change login to username versus current email, make
+it like the other projects".** ClientSt0r's staff sign-in is Django's
+standard *Username* field (letters, digits and `@ . + _ -`, up to 150);
+Rem0te's sign-in page now asks for a username the same way. Minor release
+opening 0.323. Migration `0410_user_username`.
+
+- **Every account has a username.** `User.username`: 3–150 of
+  `[a-z0-9@.+_-]`, stored lowercased (so `Admin` and `admin` are one account),
+  unique, NOT NULL and CHECKed in the database. Migration 0410 gives every
+  existing account one from its email's local part (lowercased, other
+  characters removed; a local part under 3 characters falls back to the whole
+  address, and that to `user`); two accounts that would get the same name get
+  `jane`, `jane2`, `jane3`… in the order they were created, never at random.
+  An account made without one (an invitation, SSO provisioning, the public
+  API's invite, registration, any script) gets one by the same SQL
+  (`User_username_default` trigger). A new install's first administrator is
+  `admin` (`SEED_ADMIN_USERNAME` overrides it; the seed never renames an
+  existing account).
+- **Sign-in.** `POST /auth/login` takes `username`; **for continuity it also
+  accepts an existing account's email**, in that field or under the old
+  `email` field name, so people who type their address and every script and
+  suite that signs in by email keep working. The value is looked up as a
+  username first, then as an email. **The login DTO's field changed; §342's
+  paragraph discloses it.** Everything else is as it was: the lockout per
+  account (whichever name was typed), the rate limit per address, status,
+  SSO enforcement, TOTP and the pre-MFA token, passkeys and SSO.
+  **One hardening:** an unknown username or email now costs an argon2 verify
+  against a dummy hash before the same *Invalid credentials* a wrong password
+  gets; before 0.323 an unknown email returned without hashing, so it
+  answered measurably faster. Password reset still goes by email.
+- **Changing a username.** Your own on *My account → Profile*, with your
+  current password, like an email change. Anyone's, by a Platform Admin, from
+  *Users* or *Access control → Platform Admins* (`PATCH
+  /users/:userId/username`, `permissions.change`, which every Platform Admin
+  route that changes another person's credentials already asks). The server
+  checks the rule and refuses a name another account holds, in any case, or
+  that is another account's email address (sign-in reads usernames first, so
+  that would take their email sign-in); an email change to another account's
+  username is refused likewise. Audited `USER_USERNAME_CHANGED` (old and new
+  name). Sessions are not affected.
+- **On the server**: `node dist/cli/set-username.js --email <address>
+  --username <name> [--yes]` (docs/sign-in.md, *Recovery*): a dry run without
+  `--yes`; refuses a name outside the rule, a taken name and another account's
+  email; writes the name and its audit row (`actorAgent: set-username`) in one
+  transaction. For an upgraded server whose owner's account should sign in as
+  `admin`.
+- **Where a login name is shown**: the profile menu, `/auth/me`, the
+  profile, the user list and its filter, the Platform Admin list, global
+  search (which matches usernames too), the audit log's actor column, and the
+  public API's user list (`username`, optional in its schema). Email stays the
+  contact address everywhere it was.
+- **Docs**: docs/sign-in.md (*Usernames*, the CLI), docs/setup.md, the
+  technician guide (its sign-in picture predates the change and is not
+  regenerated: `docs.signin-screenshot-username`), docs/break-glass.md and
+  `/help`. The installer prints `Username: admin`.
+- **Invariant lists**: §166's reviewed in-handler list gains
+  `UsersController.setUsername: 'service'` (the service asserts Platform
+  Admin first); §62's per-file list for `users/users.controller.ts` is
+  unchanged (`permissions.change`). The browser and capture scripts fill
+  `#username` instead of the email input.
+
+Tests: `unit-username.mjs` (CI, check job), `e2e-username-sign-in.mjs` and
+`e2e-username-upgrade.mjs` (run-e2e.sh). Locally: unit 53 passed; e2e-username-sign-in 53 passed and e2e-username-upgrade 18 passed against
+scratch databases; the browser suite's sign-in path (`UI_SECTIONS=mfa`, which signs in through
+`#username`) passed its sign-in, /mfa and axe checks on /login in light and dark. Simulated only:
+no real person has signed in by username on a real server. `docs/API-REFERENCE.md` is not
+regenerated: with the routes it already lacked, it would take the in-app docs bundle past §231's
+bound (`docs.api-reference-bundle-headroom`).
+
+Roadmap: `auth.username-sign-in` (new, complete), `docs.signin-screenshot-username` (new, not started), `docs.api-reference-bundle-headroom` (new, not started)
+
+## [0.322.0] — 2026-12-30 · *Hasp*
+
+Three of the owner's decisions of 2026-12-30. Four confirmations now ask by
+default on a new installation, and an upgraded one keeps what it had. Four
+public commitments are stated in the approved wording, with honest evidence.
+The owner gets the steps to publish a release, and a release-notes
+generator. Minor release opening 0.322. One migration (0400).
+
+**"Confirm it is you" asks by default for four functions on a new
+installation (`sec.step-up-default-ask-four`, §340).** Since 0.64 (the owner's
+"just on login") almost every confirmation has defaulted to *Don't ask*. From
+0.322 a fresh install also asks for these four:
+
+- revealing a device password (`credential.reveal`);
+- creating an API key (`apikey.create`);
+- changing a customer's event-collection policy (`monitoring.eventcollect`,
+  from 0.321);
+- activating a temporary technician grant.
+
+Activation used to share `temporary.access` with deciding a request. The
+owner's decision names activation only, so activation now has its own key,
+`temporary.activate` (*Activating temporary access*, Security & access).
+`temporary.access` covers deciding and stays *Don't ask*. A protected-device
+exception still needs a passkey whatever either key says.
+`POST /security-controls/temporary-access/:id/activate` declares
+`@StepUp('fresh.auth.passkey', 'temporary.activate')`, and the service
+asserts that key. The settings card no longer says that nothing asks by
+default.
+
+### Upgrade notes
+
+- **An existing installation does not change silently.** A key with no saved
+  choice takes its catalog default, so without help an upgraded server would
+  start asking for the four. Migration **0400** (`0400_confirm_defaults_upgrade`)
+  runs where the installation already has user accounts. A fresh database
+  has none when migrations run, so it is left alone. 0400 gives each of the
+  four that has no `ConfirmPolicy` row an explicit row with its pre-0.322
+  value: `off` for `credential.reveal`, `apikey.create` and
+  `monitoring.eventcollect`, and for `temporary.activate` whatever
+  `temporary.access` said (`off` with no row). A row that is already there is
+  never changed.
+- These rows are written by the migration, not by a person. Like 0071's they
+  are **not audited** as `CONFIRM_POLICY_CHANGED`; this entry is their record.
+- To adopt the new defaults on an upgraded server, set the four to *Ask*
+  under *Settings → Confirm it is you* (tightening never needs a
+  confirmation).
+- An installation whose first user is created only after upgrading to 0.322
+  counts as fresh and gets the new defaults.
+
+**Pinned invariant lists changed in this commit, disclosed.** §62's
+ask-by-default list grows from five keys to nine, with its off/ask counts.
+§62's per-file list moves `security-controls/temporary-access.service.ts`
+from `temporary.access` to `temporary.activate`. §338's catalog pattern moves
+from `default: 'off'` to `default: 'ask'` for `monitoring.eventcollect`.
+`unit-confirm-policy.mjs`, `e2e-confirm-policy.mjs` and `unit-policy-expiry.mjs`
+pinned the five-key list too, and now pin nine. Fresh install and upgrade are tested apart. The
+unit test covers resolution with no rows (the four ask) and with 0400's rows
+(they do not), and 0400's SQL. The e2e reads the HTTP defaults on a database
+with no rows; a stale API key creation is now `STEP_UP_REQUIRED`. It then runs
+0400 three times in one always-rolled-back transaction, against a throwaway
+schema holding only `User` and a copy of `ConfirmPolicy`.
+
+Docs: `docs/sign-in.md` (the step-up page), `docs/security-model.md`,
+`docs/PUBLIC-API.md`, `docs/event-log-search.md`, `docs/technician-access.md`,
+and the claim inventory (`docs/security-claims.md` rows 1, 2 and 4, and new row
+26). In `security/trust-inputs.json` the claim
+`connect.password-release-audited` is now `conditional`: the step-up applies
+where *Confirm it is you* asks, off in 0.233.8 and on for a new 0.322
+installation.
+
+**Public commitments (`sec.public-commitments`, §341).** The owner approved
+this wording on 2026-12-30:
+
+- "Rem0te contains no intentional backdoor or hidden administrative access."
+- "Rem0te sends no telemetry or usage data to the project."
+- "The project does not collect or sell customer data."
+- "Fixed vulnerabilities are published as GitHub Security Advisories."
+
+The sentences are in `.github/SECURITY.md` (*Commitments*) and the commitments
+table of `docs/security-transparency.md`. They are also claims in
+`security/trust-inputs.json` (`commitment.*`), each marked as the owner's
+policy or process statement. "No telemetry" is bound to `check-outbound.mjs`
+and the outbound inventory at `81e09d34` (0.321.1, unreleased), bounded to
+that build, with no network observation; it is *partial*. The advisories
+claim is *unknown*. `gh api repos/agit8or1/rem0te/security-advisories`
+(read-only) returned an empty list on 2026-12-30, and §341 refuses
+`verified` until a published advisory is its evidence. That gap is the new
+item `rel.first-security-advisory`. Regenerated with
+`node scripts/gen-trust.mjs`.
+
+**Publishing a release (`rel.release-publishing-guide`,
+`rel.release-notes-range`, §341).** `docs/release-publishing.md` is a
+maintainer page (`NOT_IN_APP`). It covers:
+
+- the state read on 2026-12-30: production v0.233.8, latest published release
+  v0.191.2, 157 drafts from v0.104.0 to v0.224.0 with no tags, and `main` at
+  0.238.10;
+- the commit to publish: `main`, after the stack merges;
+- how the 0.320 `release-assets.yml` attaches the source archive, SBOM,
+  attestations and `SHA256SUMS`;
+- verifying the result with `gh attestation verify` and `sha256sum -c`;
+- the stale drafts. Publishing one would run its old commit's copy of the
+  workflow, which fails at `SHA256SUMS` before 0.320; what happens to them is
+  the owner's decision.
+
+`scripts/release-notes.mjs` builds notes for a version range from this file:
+security fixes first, then upgrade notes, then each version, with versions
+above `--published-through` and the `[Unreleased]` section labelled.
+`--headings-only` exists because the full text from v0.191.2 is over 1 MB and
+a release body holds 125,000 characters. It is offline and never publishes.
+`scripts/unit-release-notes.mjs` tests it on a synthetic changelog in CI's
+check job. Nothing was published, tagged, drafted or edited.
+
+`release-assets.yml` was checked statically, locally. The YAML parses, every
+action is pinned to a full commit, and every `run:` block passes `bash -n`.
+The upload and checksum steps were simulated with a stub `gh` on a throwaway
+repository. actionlint was **not run** locally: it is not installed on the
+host. CI's `security-scans.yml` runs it.
+
+Roadmap: `sec.step-up-default-ask-four` (new, complete), `sec.public-commitments` (future to current, complete), `rel.release-notes-range` (new, complete), `rel.release-publishing-guide` (new, complete), `rel.first-security-advisory` (new, not started)
+
 ## [0.321.3] — 2026-12-30 · *Gnarl*
 
 Match snapshot variable names literally in the installer guard and remove its two obsolete scan exceptions. Keep installation health values out of unit-test failures, scope the audit check to the relevant actions and escape backslashes and table delimiters in generated evidence.

@@ -6,10 +6,9 @@ restart pending for days. Alerts are deduplicated, a site-wide outage is one
 problem, alerts can be held for maintenance, and unacknowledged ones escalate,
 including to a ClientSt0r ticket.
 
-**Monitoring only reads.** A monitor never changes a device. It uses only what
-the agent already reports: the heartbeat (CPU, memory, disk, restart pending),
-the inventory, and a monitor report on the services and event queries the
-server asked about.
+**Monitoring only reads.** A monitor never changes a device. It uses only the
+heartbeat (CPU, memory, disk, restart pending), the inventory, and a monitor
+report on the services and event queries the server asked about.
 
 **Network devices** (a switch, a printer, a web site) are watched by
 [network monitors](network-monitoring.md) (0.270): ping, TCP, HTTP(S) and SNMP
@@ -21,10 +20,10 @@ no alerts, and monitoring does not read it.
 
 ![Alerts page: severity totals, the filter, and an expanded site-outage alert with its history](screenshots/guide/alerts.png)
 
-1. **Alerts** in the sidebar — shown to anyone with `monitoring:alerts`.
-2. Totals for what is open now, including how many are held by a maintenance window.
-3. Filter by state and severity. The default is open and acknowledged.
-4. A site outage lists the devices it gathered; they are not notified on their own while it is open.
+1. **Alerts** in the sidebar.
+2. What is open now, including how many a maintenance window holds.
+3. Filter by state and severity (default: open and acknowledged).
+4. A site outage lists the devices it gathered.
 5. **Acknowledge** stops escalation; **Resolve** needs a note.
 
 ## Where things are
@@ -59,7 +58,7 @@ critical) and parameters.
 | Update install failed (0.55; recommended) | an update failed to install in the last *days* (default 7, 1 – 90) | it installs, or the failure is older than the window |
 | Disk forecast to fill (0.239; opt-in) | a fixed drive's or (0.246) a mount point's stored history says it will be full within *days* (default 14, 1 – 180), drawn from the last *windowDays* (7, 14 or 30; default 14) — **one alert per drive or mount** | space was freed, the drive stopped filling, or the forecast is a quarter beyond the line (at least two days) |
 
-Every event an event-log monitor receives is stored (each distinct event once per device and monitor) and can be searched across devices in **Monitoring → Event log search** ([event-log-search.md](event-log-search.md), 0.265). From 0.321 a Security log monitor's samples and alerts carry redacted text (account, address and similar values replaced), on the device and the server.
+Every event an event-log monitor receives is stored (each distinct event once per device and monitor), searchable across devices in **Monitoring → Event log search** ([event-log-search.md](event-log-search.md), 0.265). From 0.321 a Security log monitor's samples and alerts carry redacted text (account, address and similar values replaced), on the device and the server.
 
 An event-log monitor must name at least one of IDs, levels or provider (a
 whole log is a flood). The agent asks for at most 100 events per query and
@@ -69,14 +68,14 @@ classified (*Alert classification* below). An older agent works with one.
 
 **Add recommended** creates a starter set — offline, disk, CPU, memory,
 restart pending, disk errors (System log IDs 7, 11, 51, 52, 55 and 153 at
-levels Critical, Error and Warning; before 0.66 IDs 7, 11, 51 and 153 at any
-level — see below), from 0.36.1 agent silent (60 minutes, *warning*), and
-from 0.55 other fixed drives (10 %, C: excepted), security updates outstanding
-(30 days) and failed update installs (7 days), all *warning* — as ordinary
-monitors you then adjust. Nothing is created without that click (not at
-startup, by an upgrade or by the seed), and it adds only the starters missing
-at that scope; a scope that pressed it before 0.36.1 has no agent-silent
-monitor until it is pressed again or added by hand.
+levels Critical, Error and Warning; [before 0.66](#why-the-disk-errors-monitor-changed)
+IDs 7, 11, 51 and 153 at any level), from 0.36.1 agent silent (60 minutes,
+*warning*), and from 0.55 other fixed drives (10 %, C: excepted), security
+updates outstanding (30 days) and failed update installs (7 days), all
+*warning* — as ordinary monitors you then adjust. Nothing is created without
+that click (not at startup, by an upgrade or by the seed), and it adds only
+the starters missing at that scope; a scope that pressed it before 0.36.1 has
+no agent-silent monitor until it is pressed again or added by hand.
 
 ### Monitoring profiles (0.109)
 
@@ -90,28 +89,27 @@ sets, each an ordinary list of monitors with the reason for every value:
 | Critical infrastructure | domain controllers, DNS, DHCP, Hyper-V hosts | thresholds at 20 % and *critical*, updates outstanding for 7 days, and the `NTDS`, `DNS`, `DHCPServer` and `vmms` services where those roles are installed |
 
 A profile is added to the whole scope (global, or the customer picked) or to
-one device group with a priority (how workstations and servers get different
-thresholds inside one customer), in three steps:
+one device group with a priority (so workstations and servers in one customer
+get different thresholds), in three steps:
 
-1. **Preview** writes nothing. It lists each monitor to add, and each key
-   already at that scope, which is **kept exactly as it is** (where yours
-   differs, both values are shown), and names a priority another group of the
+1. **Preview** writes nothing. It lists each monitor to add and each key
+   already at that scope, which is **kept exactly as it is** (both values
+   shown where yours differs), and names a priority another group of the
    customer already uses for one of the keys.
 2. **Add** asks you to confirm the count, then adds exactly what the preview
-   listed. If the scope changed in between, nothing is written
+   listed; if the scope changed in between, nothing is written
    (`409 PROFILE_CHANGED`). Each monitor goes through *New monitor*'s
    permission, validation and audit entry (`MONITOR_RULE_CHANGED`,
    `op: create`).
 3. **Undo** removes the monitors that profile added (one ordinary delete
-   each, after its own confirmation), never ones there before. It is offered
-   until you leave the page.
+   each, after its own confirmation), never ones there before, until you
+   leave the page.
 
 Keys match the recommended set's where they mean the same thing, so the two
-never watch one thing twice. Every kind reads only what the agent or the
-inventory already reports. The role services use `alertIfMissing: false`, so a
-device without the role raises nothing. No profile runs anything on a device,
-changes who is notified or grants anyone access. The [Templates and presets](templates.md) page lists every template
-area and where to find it.
+never watch one thing twice. The role services use `alertIfMissing: false`, so
+a device without the role raises nothing. No profile runs anything on a
+device, changes who is notified or grants anyone access.
+[Templates and presets](templates.md) lists every template area.
 
 ### Agent silent (0.36)
 
@@ -119,55 +117,54 @@ A device can be *reachable* without *reporting*: `isOnline` stays true while
 hbbs sees its RustDesk peer, so a device whose agent died shows *Reachable
 (RustDesk) · agent silent* (0.35,
 [architecture.md](architecture.md#two-meanings-of-online)) while its
-monitoring, patch and inventory values stop updating. The **Offline** monitor
-watches `isOnline` and cannot see this. The agent-silent monitor raises when:
+monitoring, patch and inventory values stop updating, unseen by the
+**Offline** monitor (it watches `isOnline`). The agent-silent monitor raises
+when:
 
 - `isOnline` is true (RustDesk reaches it), and
 - the agent's last heartbeat is at least *minutes* ago (default 60).
 
-It is **never on by default**. Since 0.36.1 **Add recommended** creates it
-(the owner's decision); alone, use **New monitor → Agent silent (RustDesk
-still reachable)** (key `agent-silent`, 60 minutes, *warning*). It follows the
-usual scopes (global, customer, site, device group by priority, device).
+It is **never on by default**: **Add recommended** creates it (0.36.1, the
+owner's decision), or **New monitor → Agent silent (RustDesk still reachable)**
+(key `agent-silent`, 60 minutes, *warning*). It follows the usual scopes.
 
 - **Threshold** 30 minutes to 7 days. Not below 30 minutes: that is the window
   in which the page still says *Online*, and an alert would contradict it.
 - **The alert** reads "*PC*: agent silent for 3 d — remote control should still
-  work", and its detail says what to do: **Update agent** on the device's
-  Agent card, or re-run the installer on the machine. The title's age is
-  rewritten as it grows (tens of minutes, then hours, then days), not every
-  sweep.
+  work"; its detail says to **Update agent** on the device's Agent card, or
+  re-run the installer. The title's age is rewritten as it grows (minutes,
+  hours, days), not every sweep.
 - **Clears** on the first sweep after the agent checks in.
-- **Not reachable any more** — the device drops off RustDesk too: no new
-  agent-silent alert is raised (that is the Offline monitor's case), and an open
-  one stays open rather than resolving and re-raising every time hbbs restarts.
-- **Never reported** — a device whose agent has never checked in (RustDesk
-  only, or an install that never completed) is not this monitor's case.
+- **Not reachable any more** (off RustDesk too): no new agent-silent alert
+  (the Offline monitor's case); an open one stays open rather than resolving
+  and re-raising every time hbbs restarts.
+- **Never reported** — an agent that never checked in (RustDesk only, or an
+  install that never completed) is not this monitor's case.
 - **Where it shows** — the alert list, the device's Monitoring tab, an
-  *Agent silent alert* chip at the top of the device's page, and a line on
-  its Agent card, the last two linking straight to the alert.
+  *Agent silent alert* chip at the top of the device's page and a line on its
+  Agent card, the last two linking to the alert.
 - **Not sent to ClientSt0r.** The integration contract does not list this
   kind; with ticketing on it is notified but not offered for a ticket.
   Carrying it needs a contract revision agreed with ClientSt0r.
 
 ### Drives, uptime and updates (0.55)
 
-These four read only what the server already stores, so they need no agent
-update. The sweep looks at them at most every five minutes
-(`MONITOR_INVENTORY_SECONDS`, default 300).
+These four read only what the server stores, so need no agent update. The
+sweep looks at them at most every five minutes (`MONITOR_INVENTORY_SECONDS`,
+default 300).
 
 - **Drive space (every fixed drive).** Reads the inventory pass's drive list
   (on Windows every `Win32_LogicalDisk` of type 3, about every six hours; a
-  pass older than 48 hours is not used). **Each drive gets its own alert**,
-  keyed `<monitor>:<computer>:<letter>`. Only a single letter and a colon
-  counts as a drive. From 0.246 a Linux or macOS mount point is a volume too
+  pass older than 48 hours is not used). **One alert per drive**, keyed
+  `<monitor>:<computer>:<letter>`; only a single letter and a colon counts as
+  a drive. From 0.246 a Linux or macOS mount point is a volume too
   ([Linux and macOS volumes](#linux-and-macos-volumes-0246)).
   - *Only these drives* narrows the monitor to the drives you name.
   - *Except these drives* leaves drives out.
   - *Only these mount points* and *Except these mount points* do the same for
     mounts. *Except these mount points* defaults to `/`.
-  - The older *Disk space* monitor reads the system disk on every heartbeat,
-    so the recommended drive-space monitor leaves C: out (no double alert).
+  - *Disk space* reads the system disk on every heartbeat, so the recommended
+    drive-space monitor leaves C: out (no double alert).
   - It clears only at the line plus 2 points, so it does not flap.
   - A drive gone from the inventory (a removed disk) resolves its alert.
 - **Not restarted.** Uses the heartbeat's boot time. An offline device is not
@@ -175,7 +172,7 @@ update. The sweep looks at them at most every five minutes
 - **Security updates outstanding.** Needs the **signed agent's patch scan**;
   on a standard agent, or with a scan over 36 hours old, it does nothing.
   - Age counts from **when Rem0te first saw it offered** (Windows does not say
-    when an update was released); on a new device, from its first scan.
+    when an update was released), on a new device from its first scan.
   - Only Security and Critical classifications count, never a browse-only
     (optional) update.
 - **Update install failed.** Reads Windows Update's install history from the
@@ -185,9 +182,8 @@ update. The sweep looks at them at most every five minutes
 
 ### Backups (0.81)
 
-Four more kinds read only what a backup provider reported and Rem0te stored
-([backups.md](backups.md)), on the same cadence as the ones above. None is in
-*Add recommended*.
+Four kinds read only what a backup provider reported and Rem0te stored
+([backups.md](backups.md)), on the same cadence. None is in *Add recommended*.
 
 - **Backup stale**: no successful job for `hours` (default 26), or for the
   asset's or customer's RPO target when one is set.
@@ -197,9 +193,8 @@ Four more kinds read only what a backup provider reported and Rem0te stored
 - **RPO exceeded**: the newest recovery point is older than the target. An
   asset with no target is skipped unless `fallbackHours` is set.
 
-Each alert is one per backup asset, keyed `<monitor>:<computer>:<asset>`, on
-the device the asset is linked to. An asset linked to no device raises no
-alert. **Backup agent templates** add *Windows service stopped* monitors for
+One alert per backup asset, keyed `<monitor>:<computer>:<asset>`, on the
+device the asset is linked to; an asset linked to no device raises none. **Backup agent templates** add *Windows service stopped* monitors for
 the UrBackup client (`UrBackupClientBackend`) and Comet's delegate service
 (`backup.delegate`), with *alert if missing* off.
 
@@ -208,11 +203,10 @@ the UrBackup client (`UrBackupClientBackend`) and Comet's delegate service
 **Security policy drift** alerts when a device stays out of a security policy's compliance for `hours`
 (default 24, at most 168), from the drift history the score sweep records
 ([security-policies.md](security-policies.md#drift-alerts-0133)). `conflicts` (default on) also alerts on
-assignments in conflict. It is not in *Add recommended*, and it has its own kind set, so the 0.55 and
-0.36 sweeps above are unchanged. It runs on the same cadence as the kinds above.
+assignments in conflict. Not in *Add recommended*; its own kind set leaves the 0.55 and 0.36 sweeps
+unchanged; same cadence as above.
 
-Each alert is one per device and policy, keyed `<monitor>:<computer>:<policy>`, and names the policy by
-id only. It clears when the device is compliant again, when an exception covers the failure (the note says
+One alert per device and policy, keyed `<monitor>:<computer>:<policy>`, naming the policy by id only. It clears when the device is compliant again, when an exception covers the failure (the note says
 it is accepted risk, not a pass), or when the policy no longer requires anything there or no longer
 reaches the device. **Unknown or stale compliance never clears it and never raises it**: an open alert
 stays open and its title says compliance is unknown or not re-checked. Its evidence is stored history,
@@ -221,11 +215,11 @@ never fresh telemetry, and the alert says so.
 From 0.142 the monitor can **group a mass drift** (`group`, 2 to 1,000, off when empty or 0; `groupMinutes`,
 default 60). When at least `group` devices of one customer drift from the same policy, one grouped alert
 (kind `SECURITY_POLICY_DRIFT_GROUP`, keyed `<monitor>:policy-group:<customer>:<policy>`, no device) is the
-one notification, as a site outage is for offline devices. Each device's own alert is unchanged and is
-listed under it; a new one waits `groupMinutes` before anyone is told, so devices drifting within that
-window become one notification. The group clears when fewer than half `group` (and fewer than two) are
-still drifting or unknown, and releases the rest to be told about on their own. It is never ticketed
-automatically, and a Business User does not see it but still sees each device's alert
+one notification, as a site outage is for offline devices. Each device's own alert is unchanged and listed
+under it; a new one waits `groupMinutes` before anyone is told, so devices drifting within that window are
+one notification. The group clears when fewer than half `group` (and fewer than two) are
+still drifting or unknown, releasing the rest to be told about on their own. Never ticketed
+automatically; a Business User does not see it but still sees each device's alert
 ([security-policies.md](security-policies.md#grouping-a-mass-drift-0142)).
 
 ### Credential rotation (0.211)
@@ -239,68 +233,65 @@ been ([connecting.md](connecting.md#rotate-after-use-0194)). Five causes, one al
   own overdue window — and at most 720);
 - **failed**: rotate after use gave up on the password in force after five failed stagings, and the device
   has not acknowledged a rotation since the password was handed out (`failed`, default on);
-- **refused** (0.218): the device confirmed the rotation staged now and the server refused the
-  confirmation, because its digest did not match the staged password or the server could not read the
-  staged password (`ENDPOINT_CREDENTIAL_ROTATION_FAILED`). Raised on the next monitoring pass (every 5
-  minutes), not after `hours`. The rotation stays staged and is offered again (`refused`, default on);
-- **not staged** (0.218): access was revoked from someone the device's permanent password had been shown
-  to, and the rotation that had to follow could not be staged ([connecting.md](connecting.md)): the staging
-  failed, a remote containment pause held it, the device has no device secret, or it runs the read-only
-  standard agent (`notStaged`, default on). It ends only when the device acknowledges a rotation at or after
-  that revocation: remove the cause (retry, lift the pause, re-run the installer, migrate to the signed
-  agent), then *Rotate credential*. An archived or unassigned device is **not** raised (until 0.222,
-  nor a Linux, macOS or Managed Secure Access one);
+- **refused** (0.218): the device confirmed the staged rotation and the server refused the confirmation:
+  its digest did not match the staged password, or the server could not read the staged password
+  (`ENDPOINT_CREDENTIAL_ROTATION_FAILED`). Raised on the next monitoring pass (every 5 minutes), not after
+  `hours`; the rotation stays staged and is offered again (`refused`, default on);
+- **not staged** (0.218): access was revoked from someone the permanent password had been shown to, and
+  the rotation that had to follow could not be staged ([connecting.md](connecting.md)): the staging failed,
+  a remote containment pause held it, the device has no device secret, or it runs the read-only standard
+  agent (`notStaged`, default on). It ends only when the device acknowledges a rotation at or after that
+  revocation: remove the cause (retry, lift the pause, re-run the installer, migrate to the signed agent),
+  then *Rotate credential*. An archived or unassigned device is **not** raised;
 - **cannot be rotated** (0.222, cause `unrotatable`): the same revocation on a Linux or macOS device, or one in
   Managed Secure Access, where the server can never stage a rotation. The alert says someone must change the
   RustDesk permanent password **on the device**. A person with `computers:edit` on the device ends it from the
   offboarding case with *Attest password changed* (confirm it is you when `credential.attest`, *Attesting a
   password changed on the device*, is on under *Settings → Confirm it is you*; off by default, like every key
   but two). The attestation is audited first (`ENDPOINT_PASSWORD_CHANGE_ATTESTED`, with the person's address
-  and `verifiedByServer: false`) and written on every open case's row for that device; the next monitoring
-  pass clears the alert with *Cleared: attested by &lt;person&gt; at &lt;time&gt; that the password was changed on
-  the device. The server did not change it and cannot verify it.* The server never says it rotated or
-  verified anything here. It also ends if the device acknowledges a rotation after the revocation (a Managed
-  device rolled back to Legacy is rotated); a rotation staged since holds it. For a **Managed Secure
-  Access** device, from the agent's own report only: if the agent reported replacing the permanent password
-  with one nobody is told after it was shown, the alert is not raised (or clears), as far as the server
-  knows it no longer opens the device; otherwise it still does. The server never reads RustDesk's password
-  back, so it cannot tell whether someone changed it there. Changing a password does not end a session
-  already open with it. Governed by the same `notStaged` toggle.
+  and `verifiedByServer: false`) and written on every open case's row for that device; the next pass clears
+  the alert with *Cleared: attested by &lt;person&gt; at &lt;time&gt; that the password was changed on the
+  device. The server did not change it and cannot verify it.* The server never says it rotated or verified
+  anything here. It also ends if the device acknowledges a rotation after the revocation (a Managed device
+  rolled back to Legacy is rotated); a rotation staged since holds it. For a **Managed Secure Access**
+  device, from the agent's own report only: if the agent reported replacing the permanent password with one
+  nobody is told after it was shown, the alert is not raised (or clears); otherwise it still does. The server
+  never reads RustDesk's password back, so cannot tell whether someone changed it there. Changing a password
+  does not end a session already open with it. Governed by the same `notStaged` toggle.
 
-`refused` and `notStaged` arrived in 0.218 and are on by default, so a monitor added in 0.211 raises them
-too; untick them on the monitor to keep the 0.211 behaviour. When several causes hold, the alert names the
-first of overdue, refused, failed, not staged, cannot be rotated.
+`refused` and `notStaged` are on by default, so a monitor added in 0.211 raises them too; untick them to
+keep the 0.211 behaviour. When several causes hold, the alert names the first of overdue, refused, failed,
+not staged, cannot be rotated.
 
-It is not in *Add recommended*, has its own kind set, runs on the same cadence as the kinds above and reads
-only what the server stores (the rotation columns, the rotate-after-use job, refused confirmations and the
-open offboarding cases' rotation rows); nothing is asked of the agent. **Staged is not done**: while the
-device has a rotation staged again, the alert stays open, its title saying so. It clears when the device
-acknowledges a new password (*Cleared: the device acknowledged a new password*), when nothing is pending,
-refused, given up or left unstaged any more (*Cleared: no rotation is overdue, refused, given up or left
-unstaged …*, saying no acknowledgement was recorded), or on an attestation (*Cleared: attested by …*). Its
-evidence is the server's stored record, never fresh telemetry.
+Not in *Add recommended*; its own kind set, the same cadence, and only what the server stores (the rotation
+columns, the rotate-after-use job, refused confirmations and the open offboarding cases' rotation rows);
+nothing is asked of the agent. **Staged is not done**: while a rotation is staged again, the alert stays
+open, its title saying so. It clears when the device acknowledges a new password (*Cleared: the device
+acknowledged a new password*), when nothing is pending, refused, given up or left unstaged any more
+(*Cleared: no rotation is overdue, refused, given up or left unstaged …*, saying no acknowledgement was
+recorded), or on an attestation (*Cleared: attested by …*). Its evidence is the server's stored record,
+never fresh telemetry.
 
 The alert carries the device's name, the cause, when the rotation was staged or the password handed out,
 whether it reached the device, the last acknowledgement, the attempt count, when a confirmation was
 refused and why (`digest_mismatch` or `decrypt_failed`), and when access was revoked and the reason the
-rotation was not staged (one of four fixed words). **Never a password, its
-ciphertext, the device secret, the RustDesk ID or the staging error** (an exception's text is not under
-the monitor's control; it is on the device's audit history). The same holds for the email and webhook it
-sends. **No real device or mail server has been through it**: the proof is `unit-rotation-alerts.mjs` and
+rotation was not staged (one of four fixed words). **Never a password, its ciphertext, the device
+secret, the RustDesk ID or the staging error** (an exception's text is not under the monitor's control;
+it is on the device's audit history), nor in the email and webhook it sends. **No real device or mail server has been through it**: the proof is `unit-rotation-alerts.mjs` and
 `e2e-rotation-alerts.mjs` (a scratch API, synthetic rotation rows, the real confirm-rotation route, a
 loopback mail sink and webhook receiver).
 
 ### Disk forecast (0.239)
 
-Drive space says a drive *is* nearly full; **Disk forecast to fill** says when one *will* be, at its rate of
-filling. It reads no new data: the inventory pass records each fixed volume's used share about every six
-hours (`EndpointDiskSample`, [metric-history.md](metric-history.md)). Nothing is asked of the agent or
-changed on the device.
+Drive space says a drive *is* nearly full; **Disk forecast to fill** says when one *will* be. It reads no new
+data: the inventory pass records each fixed volume's used share about every six hours
+(`EndpointDiskSample`, [metric-history.md](metric-history.md)). Nothing is asked of the agent or changed
+on the device.
 
 **The method.** A Theil–Sen line through the volume's readings over the last *windowDays* (7, 14 or 30): the
 slope is the median of the slopes between every pair of readings, so a few wild readings (a temporary file,
-a reporting glitch) barely move it, where a least-squares line would follow them. The level is where that
-line is at the newest reading, and the days to full are (100 − level) ÷ slope. The slope's 95% interval
+a reporting glitch) barely move it, as they would a least-squares line. The level is the line at the newest
+reading; days to full are (100 − level) ÷ slope. The slope's 95% interval
 (Sen's rank interval) gives the soonest and latest of a range, and the confidence: **high** when the latest
 is within 1.5× the soonest and there are at least 20 readings, **medium** within 3×, otherwise **low**. More
 than 120 readings are first reduced to time-bucket medians, so a pass costs at most 7,140 pairs per drive.
@@ -319,23 +310,23 @@ than 120 readings are first reduced to time-bucket medians, so a pass costs at m
 A forecast further out than ten years says "not full within ten years" and has no date.
 
 **The alert.** One per drive letter, and from 0.246 per Linux or macOS mount point
-([Linux and macOS volumes](#linux-and-macos-volumes-0246)). It is **raised** when the point forecast is
-within *days* and its confidence is not low; its title says how many days ("PC-7: drive D: forecast full in
-about 9 days"), and its detail carries the range, the rate, the window, the readings used, the method, the
-sentence the Performance tab shows, and the drive's free and total space from the latest inventory. It
-**clears** when space is freed, when the drive stops filling, or when the forecast moves past *days* × 1.25 (at
-least two days past the line, so a forecast hovering at the line does not flap). Anything else **holds**: a
-low-confidence forecast, between the line and the margin, or no forecast for want of evidence. **Missing
+([Linux and macOS volumes](#linux-and-macos-volumes-0246)). **Raised** when the point forecast is within
+*days* and its confidence is not low; its title says how many days ("PC-7: drive D: forecast full in about 9
+days"), and its detail carries the range, the rate, the window, the readings used, the method, the
+Performance tab's sentence, and the drive's free and total space from the latest inventory. **Clears** when
+space is freed, the drive stops filling, or the forecast moves past *days* × 1.25 (at least two days past the
+line, so it does not flap). Anything else **holds**: a low-confidence forecast, between the line and the
+margin, or no forecast for want of evidence. **Missing
 evidence never raises or clears an alert.** A drive with no readings left in the last 30 days, or no longer
 covered by the monitor, closes its alert.
 
 It follows the ordinary lifecycle (notification policies, maintenance windows, alert quality rules, automatic
-tickets). It is **opt-in**: no code or migration creates it, nor *Add recommended*. The sweep redraws it at most every `MONITOR_FORECAST_SECONDS`
-(default 3,600: the readings arrive six-hourly), reading at most 30 days of readings for the computers the
-monitor covers, 200 computers per query.
+tickets). It is **opt-in**: no code, migration or *Add recommended* creates it. The sweep redraws it at most
+every `MONITOR_FORECAST_SECONDS` (default 3,600; readings arrive six-hourly), reading at most 30 days of
+readings for the devices the monitor covers, 200 per query.
 
-It is a trend, not a measurement: one large copy can bring the date forward, and a disk that fills in bursts
-(a monthly backup) may forecast early between them. **No real device has been through it**: the proof is
+A trend, not a measurement: one large copy can bring the date forward, and a disk that fills in bursts (a
+monthly backup) may forecast early between them. **No real device has been through it**: the proof is
 `unit-disk-forecast.mjs` (linear growth, noise, outliers, a clean-up step, flat, decreasing, too few
 readings, too short a span, a silent device, a large disk, a nearly full disk) and `e2e-disk-forecast.mjs` (a
 scratch API, synthetic volume history, a loopback webhook: raised, held in a maintenance window, recovered
@@ -344,8 +335,7 @@ after a clean-up, closed when the monitor goes).
 ### Linux and macOS volumes (0.246)
 
 From 0.246 *Drive space* and *Disk forecast to fill* also judge the mount points (`/`, `/home`,
-`/Volumes/Backup`) the Linux and macOS agents report, with **one alert per mount**; before, they took drive
-letters only.
+`/Volumes/Backup`) the Linux and macOS agents report, with **one alert per mount**.
 
 **What is read.** Nothing new is asked of an agent. The inventory pass reports
 each volume's mount point (up to 64 characters from 0.300; cut to 16 before), its device, its filesystem
@@ -376,20 +366,19 @@ the macOS agent leaves out the APFS system volumes.
 | *mounts* (Only these mount points) | if set, only these mounts | none (every mount) | none (every mount) |
 | *exceptMounts* (Except these mount points) | leave these out | `/` | none |
 
-A monitor that names any volume, in *drives* or *mounts*, covers only the volumes it names. So a monitor
-narrowed to `D:` before 0.246 stays narrowed to D: and covers no mount, and a monitor that names `/srv/data`
-covers that mount alone. A monitor that names none covers every drive and every mount except the ones it
-leaves out.
+A monitor that names any volume, in *drives* or *mounts*, covers only those: one narrowed to `D:` before
+0.246 covers no mount, and one naming `/srv/data` covers that mount alone. A monitor that names none covers
+every drive and mount except those it leaves out.
 
-*Drive space* leaves `/` out by default, as the recommended monitor leaves C: out: *Disk space* already reads
-the system disk on every heartbeat. Empty *Except these mount points* to include it. *Disk forecast* covers
-`/` by default, because no other monitor forecasts it.
+*Drive space* leaves `/` out by default, as it leaves C: out (*Disk space* reads the system disk on every
+heartbeat); empty *Except these mount points* to include it. *Disk forecast* covers `/` by default, since no
+other monitor forecasts it.
 
 Mount points are case-sensitive (`/Data` and `/data` are two volumes). A trailing `/` is ignored, and a mount
 point is compared on its first 64 characters, which is all the inventory keeps.
 
-**Long mount points (0.300).** Until 0.300 only 16 characters were kept, so `/mnt/backup-disk1` and
-`/mnt/backup-disk2` were one volume `/mnt/backup-disk`. A mount of 16 characters or fewer keeps its history,
+**Long mount points (0.300).** Before 0.300, 16 characters were kept (`/mnt/backup-disk1` and
+`/mnt/backup-disk2` were one volume, `/mnt/backup-disk`). A mount of 16 characters or fewer keeps its history,
 forecast and alert key. For a longer one:
 
 - a monitor saved before 0.300 that names the 16-character cut (`/mnt/backup-disk`) still covers every mount
@@ -400,19 +389,17 @@ forecast and alert key. For a longer one:
 - an alert open under the cut's key closes as no longer covered, and the full mount raises under its own
   key if it still breaches.
 
-**What changes for existing monitors.** A *Drive space* or *Disk forecast* monitor that named no drives now
-also covers its Linux and macOS computers' mounts (except `/` for Drive space). To keep one on Windows only,
-name its drives, or scope it to a group.
+**Existing monitors.** One that named no drives now also covers its Linux and macOS devices' mounts (except
+`/` for Drive space). To keep one on Windows only, name its drives, or scope it to a group.
 
-**The alert key.** A Windows drive keeps its key, `<monitor>:<computer>:<letter>`, so alerts open before
-0.246 behave as before. A mount's key is
+**The alert key.** A Windows drive keeps `<monitor>:<computer>:<letter>`. A mount's key is
 `<monitor>:<computer>:<mount>` when the mount is made only of letters, digits, `.`, `_`, `-` and `/` and is
 at most 48 characters (`disk-forecast:<computer>:/home`). Anything else, such as a space, is
 `<monitor>:<computer>:~` followed by 16 hex characters of the mount's SHA-256. The key is stable, at most 48
 characters past the computer, and never a single letter, so a mount cannot collide with a drive.
 
-Titles say *volume*: "SRV-1: volume /home 4.0% free", "SRV-1: volume / forecast full in about 10 days". A
-drive's title still says *drive*, so an open alert's title does not change under it.
+Titles say *volume*: "SRV-1: volume /home 4.0% free", "SRV-1: volume / forecast full in about 10 days"; a
+drive's still says *drive*.
 
 **Limits.**
 
@@ -428,7 +415,7 @@ drive's title still says *drive*, so an open alert's title does not change under
 
 **Monitoring → Monitoring policies → Automatic tickets** opens a PSA ticket when
 an alert opens. A customer's own rule *replaces* the platform rule there, even
-switched off. The rule says:
+switched off. It says:
 
 - the lowest severity that opens a ticket (default *critical*);
 - optionally, which kinds open one (none ticked means every kind).
@@ -436,8 +423,8 @@ switched off. The rule says:
 It goes through the customer's PSA connector (**Administration → PSA /
 ticketing**), else the platform default, and is what **Create ticket** would
 make: the alert's title, kind and severity, the device, the customer and a
-link back. No alert detail, note or AI text (see
-[ai-and-tickets.md](ai-and-tickets.md#create-ticket)). It is marked as
+link back; no alert detail, note or AI text
+([ai-and-tickets.md](ai-and-tickets.md#create-ticket)). It is marked as
 requested by *Rem0te monitoring (automatic)*.
 
 **When an alert is ticketed:**
@@ -456,17 +443,17 @@ requested by *Rem0te monitoring (automatic)*.
 **When a send fails:**
 
 - The failure is recorded on the alert's history and in the audit log.
-- It is tried again after 5, 30 and then 120 minutes, four sends in all.
-  After that it is *not sent*.
+- It is tried again after 5, 30 and then 120 minutes, four sends in all,
+  then *not sent*.
 - A send interrupted by an API restart is given up rather than repeated,
   because the PSA may already have made the ticket.
 - It stops being retried once the alert resolves or the rule no longer asks
   for it.
 
 **Where the ticket shows:** the reference (with the PSA's link, if returned)
-on the alert in **Alerts**, the device's **Monitoring** tab and the
-dashboard's **Alerts** tab. Resolving the alert does not close the ticket; no
-connector supports that yet.
+in **Alerts**, the device's **Monitoring** tab and the dashboard's **Alerts**
+tab. Resolving the alert does not close the ticket; no connector supports
+that yet.
 
 **Who may change the rule, and what is recorded:**
 
@@ -485,39 +472,37 @@ The pass runs inside the monitoring sweep, so `MONITOR_SWEEP=off` stops it.
 
 ![Monitoring settings for one customer: its own monitors above the inherited global ones](screenshots/guide/monitoring-settings.png)
 
-1. **Customer** — the MSP picks one; blank is the global layer every customer inherits. A Business Owner sees only their own.
+1. **Customer** — blank is the global layer every customer inherits. A Business Owner sees only their own.
 2. Monitors, maintenance windows and notifications are separate tabs.
-3. **Add recommended** — the starter set, added as ordinary monitors.
-4. *Overridden below* — this customer has its own monitor with the same key, so the global one does not apply here.
-5. **Switch off for this customer** — adds a disabled override with the same key.
+3. **Add recommended** — the starter set.
+4. *Overridden below* — this customer's own monitor with the same key replaces the global one.
+5. **Switch off for this customer** — a disabled override with the same key.
 
 ### Inheritance
 
 Monitors are set at five levels: **global** (the MSP, for every customer),
 **customer**, **site**, **device group** (0.35) and **device**. For each
-key, the most specific monitor wins — device, then group, then site, then
-customer, then global. So to change the offline threshold for one customer,
-add a customer monitor with the key `offline`; to switch it off there, add it
-disabled ("Switch off for this customer" does exactly that). Removing the
-override brings the inherited one back.
+key, the most specific wins — device, group, site, customer, global. To
+change the offline threshold for one customer, add a customer monitor with
+the key `offline`; to switch it off there, add it disabled ("Switch off for
+this customer"). Removing the override brings the inherited one back.
 
-A **device-group** monitor applies to the devices in that group *now* — a
-rule group's members are computed at each evaluation — and carries a
+A **device-group** monitor applies to the devices in that group *now* (a
+rule group's members are computed at each evaluation) and carries a
 **priority**: a device in two groups with a monitor of the same key follows
-the lower number (1 first), and two group monitors with the same key cannot
+the lower number (1 first); two group monitors with the same key cannot
 share one. A group that picks devices by their alerts cannot carry a
-monitor. See [Device-group policies](group-policies.md) for the full rule,
-what the pages show and the measured cost.
+monitor. [Device-group policies](group-policies.md) has the full rule, what
+the pages show and the measured cost.
 
-A device's **Monitoring** tab leads with its alerts (open ones first, worst
-severity first; resolved ones folded away), then lists the monitors actually in
-effect — by name and kind, with what each watches for in words — and where each
-came from. Its open alerts also show in the attention strip at the top of the
-device's page. From 0.31 installed software has its own **Software** tab.
+A device's **Monitoring** tab leads with its alerts (open first, worst
+severity first; resolved folded away), then the monitors in effect — name,
+kind, what each watches for in words, and where each came from. Open alerts
+also show in the attention strip at the top of the device's page.
 
 ![A device's Monitoring tab: its open alerts first, the monitors in effect, and change history](screenshots/guide/endpoint-monitoring.png)
 
-1. The **Monitoring** tab on a device's page (`?tab=monitoring` links straight to it).
+1. The **Monitoring** tab (`?tab=monitoring` links straight to it).
 2. Its open alerts, first.
 3. Monitors in effect, where each came from, and what the agent last reported for services and event queries.
 4. Changes between inventories. Installed software is on the **Software** tab (`?tab=software`) from 0.31.
@@ -525,8 +510,8 @@ device's page. From 0.31 installed software has its own **Software** tab.
 ## Alert classification (0.66)
 
 Every event an event-log monitor matches is judged before anything is raised,
-by one deterministic, versioned classifier (`apps/api/src/monitoring/classify.ts`).
-It never needs AI, and it gives the same answer for the same event every time.
+by one deterministic, versioned classifier (`apps/api/src/monitoring/classify.ts`):
+no AI, and the same answer for the same event every time.
 
 | Class | Means | Alert |
 |---|---|---|
@@ -542,14 +527,13 @@ The rules that keep this safe:
   The classifier can lower an alert only on positive evidence: a known-harmless
   pattern, a catalogued event, or an Information/Verbose event under a monitor
   that did not ask for that level.
-- **An event Rem0te does not know keeps the monitor's severity.** Your own
-  monitors (a backup product's failure event, an application's error) are
-  never lowered.
+- **An unknown event keeps the monitor's severity**, so your own monitors (a
+  backup product's failure event, an application's error) are never lowered.
 - **The Security log is never lowered by level**, and neither is level 0
   (LogAlways), which is what audit events use.
-- **Counted but not seen.** An agent older than 0.66 sends only the newest of
-  the matching events. When the agent counted more than it sent, the rest
-  cannot be called harmless, so the alert stays at least *warning*.
+- **Counted but not seen.** An agent older than 0.66 sends only the newest
+  matching event. When it counted more than it sent, the rest cannot be called
+  harmless, so the alert stays at least *warning*.
 - **A harmless event cannot hide a real one.** A report holding a harmless
   event and a disk error raises the disk error; the harmless one is only taken
   out of the count the monitor's threshold sees.
@@ -564,46 +548,43 @@ The rules that keep this safe:
 `Microsoft-Windows-Kernel-General` event **11**, level **4** (Information),
 status **0xC00000A2** (STATUS_MEDIA_WRITE_PROTECTED), on a
 `\Device\HarddiskVolumeShadowCopy<n>` path: *"TxR init phase for hive …
-finished with result=0xC00000A2"*. Windows tried to start the transactional
-registry for a hive inside a Volume Shadow Copy, which is a read-only snapshot.
-Backup and System Restore software causes it. It is not a disk error. Any
-shadow-copy number matches; another provider, level, status code or component
-does not. **Event ID 11 is not suppressed**: `disk` 11 and every storage
+finished with result=0xC00000A2"*: Windows tried to start the transactional
+registry for a hive inside a Volume Shadow Copy, a read-only snapshot, as
+backup and System Restore software cause. Not a disk error. Any shadow-copy
+number matches; another provider, level, status code or component does not. **Event ID 11 is not suppressed**: `disk` 11 and every storage
 controller driver's own 11 (atapi, iaStor…, storahci, stornvme, LSI, megasas…)
 are critical.
 
 ### Why the disk-errors monitor changed
 
 Before 0.66 the recommended *disk errors* monitor watched IDs 7, 11, 51 and
-153 in the System log **from any provider at any level**. On 2026-11-18 it
+153 in the System log **from any provider at any level**; on 2026-11-18 it
 raised a critical disk alert on DS-HOME1 for the TxR event above. From 0.66 it
-asks the agent only for levels Critical, Error and Warning (the genuine disk
-events are Error or Warning), and adds 52 (the disk's SMART failure
-prediction) and 55 (NTFS corruption). It deliberately names no provider:
-"controller error" (11) is logged by each storage controller driver under its
-own name, and naming only `disk` would have dropped them. The classifier then
-judges each event by provider.
+asks only for levels Critical, Error and Warning (genuine disk events are
+Error or Warning), and adds 52 (the disk's SMART failure prediction) and 55
+(NTFS corruption). It names no provider: "controller error" (11) is logged by
+each storage controller driver under its own name, and naming only `disk`
+would drop them. The classifier judges each event by provider.
 
 On upgrade, the API corrects every stored `disk-errors` monitor whose
-parameters are still exactly the old recommended ones, and records it in the
-audit log (*Monitor changed*, `op: corrected`, before and after). A
-`disk-errors` monitor whose parameters someone changed is left alone — review
-it under Monitoring → Monitoring policies.
+parameters are still exactly the old recommended ones, audited (*Monitor
+changed*, `op: corrected`, before and after). One someone changed is left
+alone — review it under Monitoring → Monitoring policies.
 
 Open event alerts raised before 0.66 are classified again on start from the
-event they stored. An alert's severity moves to the classifier's; one whose
-every counted event was a known-harmless pattern is resolved by the monitor
-with a note. Each change is in the alert's history (*Reclassified*) and the
-audit log. Nothing is deleted.
+event they stored: severity moves to the classifier's, and one whose every
+counted event was known-harmless is resolved by the monitor with a note. Each
+change is in the alert's history (*Reclassified*) and the audit log; nothing
+is deleted.
 
 ### What is not monitored
 
-Rem0te reads only what the agent's event-log monitors and inventory report.
-There is **no SMART polling** (only the disk's own event 52, if the monitor
-asks for it), **no backup-product integration** (a backup failure is
-monitored only if you add an event-log monitor for that product's event), and
-**no RAID-controller health beyond the Windows event log**. One event is never
-treated as proof that hardware is failing; the explanation says so.
+Rem0te reads only what the agent's event-log monitors and inventory report:
+**no SMART polling** (only the disk's own event 52, if asked for), **no
+backup-product integration** (only an event-log monitor you add for that
+product's event), **no RAID-controller health beyond the Windows event log**.
+One event is never treated as proof that hardware is failing; the explanation
+says so.
 
 ### Event fingerprints
 
@@ -612,9 +593,9 @@ level, status code and component, and its message with what varies taken out
 (shadow-copy numbers, GUIDs, dates and times, process IDs, temporary paths,
 user-profile names, block addresses and long hexadecimal values). Status codes,
 disk numbers and internal codes stay. Each device, monitor and fingerprint is
-one row (*MonitorEventFingerprint*), counted every time it is reported, with
-the newest raw event — including the harmless events that never became an
-alert, so nothing reported is lost. *View similar alerts* on an alert lists the
+one row (*MonitorEventFingerprint*), counted every time, with the newest raw
+event — harmless events that never became an alert included, so nothing
+reported is lost. *View similar alerts* on an alert lists the
 alerts with the same fingerprint that you can see.
 
 ### What an alert says
@@ -635,13 +616,10 @@ answered by the server (`apps/api/src/monitoring/alert-questions.ts`):
 
 ![An alert's eight questions: what happened, which device, when, how fresh the evidence is, why it matters, what to do, the ticket, and whether it was verified](screenshots/guide/alert-questions.png)
 
-1. **What happened?** In plain words, from the monitor's own reading.
-2. **How fresh is the evidence?** *Current* only while the device's agent is
-   reporting; *Stale* evidence is never treated as healthy.
-3. **What can I safely do?** The next step, and that acknowledging or
-   resolving changes nothing on the device.
-4. **Was it verified as resolved?** *Verified* only from a measurement, never
-   from a person's resolve.
+1. **What happened?** From the monitor's own reading.
+2. **How fresh is the evidence?** *Stale* is never treated as healthy.
+3. **What can I safely do?** The next step.
+4. **Was it verified as resolved?** Only from a measurement.
 
 The alert list marks an open alert whose agent has gone quiet *evidence
 stale* (or *no recent report*), and a resolved one says whether the monitor or
@@ -664,41 +642,39 @@ the alert shows it as **What the monitor measured**:
 A resolve adds the **recovery**: *the monitor read normal again*, with the
 reading that cleared it (free space back at 31%, the service running, no
 matching events for the quiet period); *the condition no longer applies*
-(the monitor, drive or computer went away, or a quality rule closed it); or
-*a person resolved it*. The last two measure nothing; a person's resolve is
-never a measurement.
+(the monitor, drive or device went away, or a quality rule closed it); or
+*a person resolved it*. The last two measure nothing.
 
 **A delayed observation never overwrites newer evidence.** An open alert takes
-an observation only if it is not older than its *last seen* time or its
-evidence's observed time, so a late report, a sweep that lost a race to a
-heartbeat, or a resent older report changes nothing (the write is a
-compare-and-set on *last seen*). An observation is never later than when the
-server received it, so a fast device clock cannot pin evidence in the future.
+an observation only if it is not older than its *last seen* or its evidence's
+observed time, so a late report, a sweep that lost a race to a heartbeat, or a
+resent older report changes nothing (a compare-and-set on *last seen*). An
+observation is never later than when the server received it, so a fast device
+clock cannot pin evidence in the future.
 
-Alerts raised before 0.281 have no structured evidence; their detail reads
-as before. The field names follow proposal P26 to ClientSt0r
-(`INTEGRATION_COORDINATION.md`), but nothing new is sent to ClientSt0r in
-0.281: the revision 3 alert is unchanged. The whole workflow is local: acknowledge while you
-investigate, then resolve with a note. A ticket is never required.
+Alerts raised before 0.281 have no structured evidence. The field names follow
+proposal P26 to ClientSt0r (`INTEGRATION_COORDINATION.md`), but nothing new is
+sent to ClientSt0r in 0.281: the revision 3 alert is unchanged. The workflow
+is local: acknowledge while you investigate, then resolve with a note.
 
-Under the questions, **Why was this alert generated?** (the monitor, what it
-watches, and how the severity was decided) and **Classification details** (a
-known pattern, a catalogued event, the event level, or "unverified"), then
-*View raw event*, *View similar alerts* and *View matching monitor rule*. The
-alert list shows a small badge for an event alert's class (*known failure*,
-*known warning*, *informational*, *unverified*, *partly checked*).
+Under the questions: **Why was this alert generated?** (the monitor, what it
+watches, how the severity was decided), **Classification details** (a known
+pattern, a catalogued event, the event level, or "unverified"), then *View raw
+event*, *View similar alerts* and *View matching monitor rule*. The alert list
+badges an event alert's class (*known failure*, *known warning*,
+*informational*, *unverified*, *partly checked*).
 
 ## False positives and alert quality rules (0.67)
 
 An alert that was not a real problem is **reported**, not silenced. Fixing
-the cause is a **rule**, which is proposed, tested and approved before it
-changes anything. The two are kept apart on purpose.
+the cause is a **rule**, proposed, tested and approved before it changes
+anything. The two are kept apart on purpose.
 
 ### Report false positive
 
-On any alert (except a site outage), *Report false positive* shows the alert,
-its monitor and classification, the original event, how many similar alerts
-you can see and on which devices, and asks why:
+On any alert but a site outage, *Report false positive* shows the alert, its
+monitor and classification, the original event, how many similar alerts you
+can see and on which devices, and asks why:
 
 *Known harmless event*, *Incorrect severity*, *Duplicate alert*, *Expected
 activity*, *Incorrect threshold*, *Monitoring rule too broad*, *Incorrect
@@ -706,8 +682,8 @@ correlation*, or *Other* (which needs a comment).
 
 - **Also resolve this alert** resolves that one alert, nothing else.
 - **Recommend preventing similar alerts in the future** adds the report to a
-  recommendation for that monitor and event signature in that customer. It
-  shows the proposed handling as a suggestion.
+  recommendation for that monitor and event signature in that customer, shown
+  as a suggestion.
 - **A report changes no monitor and creates no rule.** Anyone who can see
   the alert can report it, once. The report is in the alert's history and
   audited (`ALERT_FALSE_POSITIVE_REPORTED`, without the comment).
@@ -716,10 +692,10 @@ correlation*, or *Other* (which needs a comment).
 
 *Monitoring → False positives & rules* lists open recommendations: the issue, the
 recommendation, its impact and a caution. More reports, from more people and
-on more devices, raise its priority. **They never approve anything.**
-*Preview matching events* tests the suggested rule against stored alerts
-without saving it. *Edit scope and propose* turns it into a proposed rule;
-*Dismiss* closes it with a note.
+devices, raise its priority; **they never approve anything.** *Preview
+matching events* tests the suggested rule against stored alerts without
+saving it; *Edit scope and propose* makes it a proposed rule; *Dismiss* closes
+it with a note.
 
 ### Alert quality rules
 
@@ -741,7 +717,7 @@ conditions; then the one that keeps more of the alert. There is one active
 rule per scope and conditions (`RULE_CONFLICT`).
 
 **Proposing and testing.** A proposal changes nothing. While pending, a rule
-is evaluated in **shadow**: it is counted on matching alerts but not applied.
+is evaluated in **shadow**: counted on matching alerts, not applied.
 *Test proposed rule* replays it over the last 90 days of stored alerts (at
 most 5,000) and the recorded event signatures, and shows what would have
 been suppressed or lowered, on which devices and customers, and any
@@ -759,24 +735,23 @@ or has dangerous matches — needs a **second, different approver**
 default). On approval, open alerts it covers are re-checked at once, each
 change recorded as *Reclassified*.
 
-**Rolling back, revising, expiring.** *Roll back now* ends a rule at once; if
-it had replaced an earlier version, that version is restored. *Revise* makes
-a new proposal that replaces the active rule only once approved; the old
-version is kept. A temporary rule expires in the monitoring sweep; a
+**Rolling back, revising, expiring.** *Roll back now* ends a rule at once,
+restoring any earlier version it replaced. *Revise* makes a new proposal that
+replaces the active rule only once approved; the old version is kept. A temporary rule expires in the monitoring sweep; a
 permanent one past its review date is flagged *review overdue* and keeps
 working. Every step is in the rule's history and the audit log
 (`ALERT_QUALITY_RULE_PROPOSED`, `_EDITED`, `_APPROVED`, `_REJECTED`,
 `_ROLLED_BACK`, `_EXPIRED`).
 
 **Notifications and tickets.** Rules apply before an alert is raised, so a
-suppressed alert notifies nobody and opens no ticket. A lowered alert is
-notified at its new severity. Automatic tickets are also de-duplicated: the
-same event signature on the same device within 24 hours links to the
-earlier ticket instead of sending a new one.
+suppressed alert notifies nobody and opens no ticket; a lowered one is
+notified at its new severity. Automatic tickets are de-duplicated: the same
+event signature on the same device within 24 hours links to the earlier
+ticket.
 
 **Who hears about it.** A proposal, approval, rollback or expiry is mailed to
-confirmed recipients: Platform Admins for a platform rule, the customer's
-owners for a customer's. A `notifications` pause stops the mail.
+confirmed recipients (Platform Admins for a platform rule, the customer's
+owners for a customer's); a `notifications` pause stops the mail.
 
 ### The page
 
@@ -793,8 +768,8 @@ due for review. The checks are recommendations only.
 
 ### AI
 
-The alert's *Ask AI* (Administration → AI) is advisory only. It can help read an
-event; it never reports, proposes or approves anything. With no AI
+The alert's *Ask AI* (Administration → AI) is advisory: it can help read an
+event, and never reports, proposes or approves anything. With no AI
 configured, everything above works the same.
 
 ### Limits
@@ -810,10 +785,9 @@ configured, everything above works the same.
 
 ## Alerts
 
-There is **one alert per problem**, not per occurrence: while an alert is
-open, a repeat raises its count (×3) and moves *last seen*. When the
-monitor sees the problem clear, the alert resolves itself ("resolved
-(cleared)").
+There is **one alert per problem**, not per occurrence: while open, a repeat
+raises its count (×3) and moves *last seen*. When the monitor sees the problem
+clear, the alert resolves itself ("resolved (cleared)").
 
 - **Acknowledge** — "someone has this." Stops escalation. A note is optional.
 - **Resolve** — closes it with a note (at least three characters). If the
@@ -826,12 +800,10 @@ that restarts does not page anybody.
 
 When three or more devices at one site are offline and they are at least
 half of that site, Rem0te raises a single critical **site outage** alert and
-groups the offline alerts under it. While it is open the grouped alerts are
-not notified on their own — one page for a site that lost its internet, not
-forty. It clears when fewer than a quarter (or fewer than two) remain
-offline; the grouped alerts still open are then notified normally.
-
-Sites need at least three devices for this to apply.
+groups the offline alerts under it, not notified on their own while it is
+open — one page for a site that lost its internet, not forty. It clears when
+fewer than a quarter (or fewer than two) remain offline; grouped alerts still
+open are then notified normally. A site needs at least three devices.
 
 ## Maintenance windows
 
@@ -841,23 +813,22 @@ scheduled up to 90 days ahead. Alerts are still raised and shown, marked
 *maintenance*; anything still open when the window ends is notified then.
 Ending a window early releases what it held at once.
 
-A maintenance window is **not containment**. It changes who is told, not
-what reaches a device. To stop changes reaching devices during an
-incident, use [containment](containment.md).
+A maintenance window is **not containment**: it changes who is told, not
+what reaches a device. During an incident, use [containment](containment.md).
 
 ## Who is notified
 
 **Monitoring → Monitoring policies → Notifications** holds up to four escalation
 levels. Each fires once an alert has been open (and unacknowledged) that
-many minutes, for alerts at or above its severity, and sends to each of its
+many minutes, for alerts at or above its severity, to each of its
 destinations (up to five): a JSON `POST` to a webhook (Slack- or Teams-style
 incoming webhooks, a ticketing relay, your own device), or, from 0.34, an
 email to a **confirmed recipient** — picked from the customer's (or the
 global) list of addresses whose owners clicked a confirmation link, never
 typed. The email carries only the alert's title and severity, the device
-(or site), the customer and a link; see [Email and scheduled reports](email.md).
-A level is fired once per alert; when the alert resolves, every level that
-was notified is told.
+(or site), the customer and a link ([Email and scheduled reports](email.md)).
+A level fires once per alert; when the alert resolves, every level that was
+notified is told.
 
 ```json
 { "type": "alert.notify", "level": 0, "alert": { "id": "…", "title": "PC-12 has been offline for 15 minutes", "severity": "warning", "state": "open", "business": "…", "computer": "PC-12", "firstSeenAt": "…" } }
@@ -868,8 +839,7 @@ was notified is told.
 1. Level 1 fires at once for warnings and above.
 2. Level 2 fires after 30 minutes unacknowledged, for critical alerts only.
 3. Offer alerts at or above a severity to ClientSt0r for a ticket.
-4. **Save** — asks you to confirm it is you only when *Settings → Confirm it is you* asks for
-   `monitoring.notify` (off by default from 0.64).
+4. **Save** (see below on confirming it is you).
 
 A customer uses its own policy if it has one, otherwise the global one.
 
@@ -878,9 +848,9 @@ A customer uses its own policy if it has one, otherwise the global one.
 - **Saving can ask you to re-authenticate** (`monitoring.notify` in *Settings → Confirm it is you*, off by
   default from 0.64): a destination receives alert text, including device names.
 - A customer destination must be `https` on a public host name — no IP
-  addresses, `localhost` or internal names. The audit log records hosts only,
-  because a webhook URL's path is often its secret; people who cannot change
-  the policy see addresses shortened.
+  addresses, `localhost` or internal names. The audit log records hosts only
+  (a webhook URL's path is often its secret); people who cannot change the
+  policy see addresses shortened.
 - An email destination must be a confirmed recipient of the policy's own
   scope, checked when the policy is saved and again when mail is sent. A
   `notifications` containment pause stops alert emails; webhooks keep going.
@@ -897,10 +867,9 @@ contract routes are in [the ClientSt0r integration](integration-clientst0r.md).
 
 **Nothing is lost when a write fails (0.281, §288).** Each event is recorded
 as owed before it is signed and stored, and the owed record is deleted once
-every mapped organization has its event. If storing it fails (until 0.281
-that was only logged, and that event was lost), the monitoring sweep tries
-again, the alert's owed events in order, backing off to at most an hour
-between tries, until it is stored. The database allows one event per owed
+every mapped organization has its event. If storing fails, the monitoring
+sweep tries again, the alert's owed events in order, backing off to at most an
+hour between tries, until it is stored. The database allows one event per owed
 record per organization, so a retry, a restart or two API instances never
 send ClientSt0r a second one. A retried event carries the alert as it is
 when it is written. Events are kept (never pruned), so ClientSt0r can poll
@@ -916,8 +885,8 @@ on the device's **Monitoring** tab — "software added: 7-Zip 24.08",
 records no changes.
 
 Installed software comes from the Windows uninstall registry (64- and 32-bit),
-skipping system components and updates, up to 500 entries. Agents older than
-0.29 do not report it; the tab says so.
+skipping system components and updates, up to 500 entries; agents older than
+0.29 do not report it, and the tab says so.
 
 From 0.284 the history also records:
 
@@ -934,8 +903,8 @@ From 0.284 the history also records:
   with an enrolment token made for this device (*re-enrolled*), and the move
   from the standard to the signed agent (*replaced*).
 
-Each is written beside the audit-log row the same action already writes. The
-audit log stays the record of who did it; this is the device's own history.
+Each is written beside the action's audit-log row, which stays the record of
+who did it; this is the device's own history.
 
 ## Operator settings
 
@@ -956,22 +925,20 @@ audit log stays the record of who did it; this is the device's own history.
   its HTTP result. Check for an active maintenance window, an acknowledged
   alert, or a level whose minimum severity is above the alert's.
 - **A device shows "agent silent" but no alert** — the agent-silent monitor
-  exists only where someone added it — with *Add recommended* (0.36.1) or
-  under New monitor. The Offline monitor does not fire for
-  it, because RustDesk still reaches the device.
-- **A disk-errors alert that is not about a disk** — open it and read *Classification
-  details*. *Unverified* means Rem0te does not know that provider's event: the
-  alert has the monitor's severity. If the event is harmless, resolve the alert
-  and narrow the monitor (levels or a provider). A `disk-errors` monitor someone
-  edited before 0.66 still has its old parameters — compare it with the
-  recommended ones above.
-- **An alert was not raised although the event is in the log** — open the
-  device's Monitoring tab: the event's signature is recorded. Then *Alerts →
-  False positives & rules*: an active rule for that scope may suppress it. An
-  alert a rule changed says *changed by a rule* and names it.
-- **Approve is greyed out** — the rule has not been tested, or the test is for
-  an older revision or more than a week old: *Test proposed rule* again. A
-  high-risk rule you approved first waits for someone else.
+  exists only where someone added it ([Agent silent](#agent-silent-036)); the
+  Offline monitor does not fire, because RustDesk still reaches the device.
+- **A disk-errors alert that is not about a disk** — read *Classification
+  details*. *Unverified* means Rem0te does not know that provider's event, so
+  the alert has the monitor's severity. If harmless, resolve it and narrow the
+  monitor (levels or a provider). A `disk-errors` monitor edited before 0.66
+  keeps its old parameters — compare it with the recommended ones above.
+- **An alert was not raised although the event is in the log** — the device's
+  Monitoring tab records the event's signature; then *Alerts → False positives
+  & rules*: an active rule for that scope may suppress it. An alert a rule
+  changed says *changed by a rule* and names it.
+- **Approve is greyed out** — the rule is untested, or the test is for an older
+  revision or over a week old: *Test proposed rule* again. A high-risk rule
+  you approved first waits for someone else.
 - **`RULE_TOO_BROAD`** — name the event fingerprint (or the provider and event
   id), or scope a threshold rule to a customer, group or device.
 - **An alert says "partly checked"** — the agent counted more matching events

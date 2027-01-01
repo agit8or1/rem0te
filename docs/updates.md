@@ -1,7 +1,7 @@
 # Updates
 
-Rem0te has three independent things that can be out of date. They are updated
-separately, from different places, and confusing them wastes time.
+Rem0te has three independent things that can be out of date, each updated
+separately, from a different place.
 
 | What | Where | Restart blast radius |
 |---|---|---|
@@ -9,22 +9,21 @@ separately, from different places, and confusing them wastes time.
 | **RustDesk clients on devices** | Updates → *RustDesk Clients*, or automatically in a window: Settings → *Client updates* | Per-device, applied on its next heartbeat (automatic ones only inside the customer's update window) |
 | **RustDesk server (hbbs/hbbr)** | Updates → *RustDesk Server* | **Every device reads offline for ~30s** |
 
-All three live at **/about** in the UI, reachable from the sidebar as
-**Administration → Updates** (Platform Admin only). Automatic client updates are set
-per customer at **Patching → Client updates**, by that customer's owner, a
-technician with `computers:edit` over the whole customer, or the MSP. The running version is also in the sidebar
-footer and on the About page, for everyone signed in — "which version are you
-on?" is the first question asked about every problem.
+All three live at **/about** in the UI, **Administration → Updates** in the
+sidebar (Platform Admin only). Automatic client updates are set per customer
+at **Patching → Client updates**, by that customer's owner, a technician with
+`computers:edit` over the whole customer, or the MSP. The running version is
+also in the sidebar footer and on the About page, for everyone signed in.
 
 Two more things can be out of date and are **not** on that page. The **Rem0te
 agent** on a managed device keeps itself up to date (0.36, on by default — see
 [The Rem0te agent: automatic updates](#the-rem0te-agent-automatic-updates-036)),
 and can still be updated by hand from the device's Agent card with *Update
-agent* — staging a client upgrade will not do it, because that skips any
-device already on the latest client, which is usually most of them.
+agent* (staging a client upgrade skips any device already on the latest
+client, usually most of them).
 And **Windows updates pending on a device**. Those belong to the machine, not to this
-platform, and Rem0te reports them without installing them — see
-[inventory.md](inventory.md).
+platform. Rem0te reports them ([inventory.md](inventory.md)) and installs them only
+through approved update deployments and patch policies ([staged-patching.md](staged-patching.md)).
 
 ![Updates](screenshots/updates-light.png)
 
@@ -35,7 +34,7 @@ platform, and Rem0te reports them without installing them — see
 **The panel never upgrades itself (0.163).** The Updates page checks for a
 newer release and shows versions; it has no *Apply* button and no route that
 applies anything. The in-app updater it replaced could not work and was
-unsafe to leave in place:
+unsafe:
 
 - every published tag is a lightweight tag, so its `git verify-tag` check
   refused every release even when it was configured;
@@ -76,8 +75,7 @@ isolated signing process recorded on the published agent. It says, in words:
 | GitHub not read | GitHub could not be reached; only the signed record is known |
 | Unknown | neither source could be read |
 
-Before 0.163 an unreadable GitHub, and a GitHub behind the code, both read as
-"up to date". The check is read-only: it applies nothing.
+The check is read-only: it applies nothing.
 
 ### The supported upgrade
 
@@ -108,24 +106,23 @@ This is the same procedure `CLAUDE.md` ("Deploying") holds for maintainers.
    `sudo rem0te-signed-publish` (it builds the committed HEAD).
 
 A server many releases behind upgrades the same way: `prisma migrate deploy`
-applies every migration since the database's last one, in order. The
-upgrade from v0.103.0 to the current release is tested on every pull request
-on a disposable database (below).
+applies every migration since the database's last one, in order (the upgrade
+from v0.103.0 is tested on every pull request on a disposable database,
+below).
 
-Re-running `deploy/scripts/install.sh` on an installed server also upgrades
-it (it baselines, then runs `prisma migrate deploy`), but it reinstalls
-packages and rewrites configuration, and has been run only on fresh hosts.
+Re-running `deploy/scripts/install.sh` on an installed server also upgrades it
+(it baselines, then runs `prisma migrate deploy`), but it reinstalls packages
+and rewrites configuration, and has been run only on fresh hosts.
 
-From 0.177 the installer installs the API's runtime dependencies the same way
-step 6 does: it generates the production manifest
-(`scripts/make-prod-manifest.mjs`, what `pnpm deploy:manifest` runs) in a
-scratch directory, checks that `npm install --omit=dev --package-lock-only`
-exits 0 there **before anything under `/opt/reboot-remote` is touched**, then
-copies that manifest and the lockfile npm resolved to the target and runs
-`npm install --omit=dev`. Before 0.177 it copied `apps/api/package.json`,
-whose devDependencies carry a peer conflict npm refuses, and whose
-pnpm-style overrides npm ignores. A tree npm cannot resolve now stops the
-installer with the running release untouched.
+From 0.177 the installer installs the API's runtime dependencies as step 6
+does: it generates the production manifest (`scripts/make-prod-manifest.mjs`,
+what `pnpm deploy:manifest` runs) in a scratch directory, checks that
+`npm install --omit=dev --package-lock-only` exits 0 there **before anything
+under `/opt/reboot-remote` is touched**, then copies that manifest and the
+lockfile npm resolved to the target and runs `npm install --omit=dev`
+(`apps/api/package.json` itself carries a devDependency peer conflict npm
+refuses, and pnpm-style overrides npm ignores). A tree npm cannot resolve
+stops the installer with the running release untouched.
 
 ### Recovering from a failed upgrade
 
@@ -173,9 +170,8 @@ for everything that is behind.
 
 ### How staging works
 
-There is no push channel to a device, and inventing one would mean a second
-protocol to secure. This reuses the credential-rotation channel already in
-place:
+There is no push channel to a device (a second protocol to secure); this
+reuses the credential-rotation channel:
 
 1. You stage an upgrade. The device's record gets a target version.
 2. On its next heartbeat (~3 minutes) the device is told to re-run the
@@ -186,18 +182,17 @@ place:
 Consequences worth knowing:
 
 - **A failed install retries rather than being lost** — the target stays set
-  until the device actually reports that version.
-- **A device will not reinstall more than once every 30 minutes.** Without
-  that floor, any install that did not land on exactly the target version
-  became a ~40 MB download every three minutes, indefinitely.
+  until the device reports that version.
+- **A device will not reinstall more than once every 30 minutes**, or an
+  install that missed the target would be a ~40 MB download every three
+  minutes, indefinitely.
 - **Devices that have never reported a version show as *Unknown*, not
-  *Outdated*.** Flagging every pre-v0.8.2 machine as out of date would be pure
-  noise.
+  *Outdated*** (every pre-v0.8.2 machine would otherwise be flagged).
 
 ### Automatic updates in a window (0.32)
 
 Staging by hand applies on the next heartbeat, whatever the time. A customer
-can instead let the server do it, outside working hours:
+can instead let the server do it outside working hours:
 **Patching → Client updates** (`/settings/client-updates`).
 
 | Setting | Default | Meaning |
@@ -214,22 +209,21 @@ A **device group** (0.35) can have one too, with a **priority** (1 first). A
 group policy beats a site override, which beats the customer policy; a
 device in several groups with a policy follows the lowest number, and two
 group policies of a customer cannot share one. Membership is evaluated at each
-decision — a device that leaves a rule group follows its site or customer
+decision: a device that leaves a rule group follows its site or customer
 policy at the next sweep and heartbeat. Turning a group policy on, and
-removing one, need fresh authentication, and a group that carries a policy
-cannot be deleted. The **Device groups** card lists them in precedence order
-with their current member counts; the **Policy** column of the Devices table
-and the device's own page say which policy governs each device and why.
-See [Device-group policies](group-policies.md).
+removing one, need fresh authentication; a group that carries a policy cannot
+be deleted. The **Device groups** card lists them in precedence order with
+member counts; the **Policy** column of the Devices table and the device's
+page say which policy governs each device and why
+([Device-group policies](group-policies.md)).
 
 ![Patching → Client updates for one customer: its policy, a site's override, a device-group policy and each device's state](screenshots/guide/client-updates.png)
 
-1. **Customer** — the policy is per customer.
+1. **Customer**.
 2. **The sweep notice** — shown when this server has `CLIENT_UPDATE_SWEEP=off`: policies are saved, nothing is queued.
 3. **The customer policy** — on or off, the windows and their zone, the two skip rules.
-4. **A site override** — replaces the customer policy for that site's devices.
-5. **A device-group policy** (0.35) — here Harbor's *Remote depots*, priority 10, updating nightly; it beats the site
-   override and the customer policy for its members (see [group-policies.md](group-policies.md)).
+4. **A site override**.
+5. **A device-group policy** — here Harbor's *Remote depots*, priority 10, updating nightly.
 6. **Auto, waiting** — a device the policy will update in its next window, with the reason it is held if one applies.
 7. **Not automatic** — a device no policy covers, or one whose policy is off.
 
@@ -265,15 +259,14 @@ logged on. Otherwise it is withheld and the reason recorded, so the console
 can say *auto, waiting for the window* or *waiting: a remote session is open*.
 
 **A request made by hand still goes immediately.** Clicking Update marks it
-**MANUAL**, with who clicked, and the next heartbeat carries it as before.
-Clicking Update on a device the policy queued turns it into a manual
-request. The Updates page, the device's page and Patching → Client updates
-all say which kind each queued update is, and who queued a manual one.
-Requests staged before 0.32 are recorded as manual.
+**MANUAL**, with who clicked, and the next heartbeat carries it; on a device
+the policy queued it becomes a manual request. The Updates page, the device's
+page and Patching → Client updates say which kind each queued update is, and
+who queued a manual one. Requests staged before 0.32 are recorded as manual.
 
-**Turning a policy off withdraws** the POLICY requests it queued that have not
-completed; manual requests are left alone. So does removing a site override
-or a group policy when what governs those devices next is off.
+**Turning a policy off withdraws** its uncompleted POLICY requests (manual ones
+are left alone), as does removing a site override or group policy when what
+governs those devices next is off.
 
 **Every sweep re-checks what is queued (0.36).** Each POLICY request records
 the policy that queued it. On every tick, before queuing anything, the sweep
@@ -291,17 +284,14 @@ one under an `updates` pause (withdrawing installs nothing):
 Each entry records the reason — `no_longer_applies` (the policy is still
 there and on, but no longer governs the device), `policy_off`,
 `policy_removed`, or `no_policy_recorded` — with the policy it came from and
-the one it moved to. Before 0.36 only a policy save re-checked queued requests,
-so a device that left a group kept its request queued, held by the heartbeat
-as *the update policy that queued it is now off*, until someone next saved a
-policy in its customer.
+the one it moved to.
 
 **Containment.** An `updates` pause (global, or for the customer) stops the
-sweep queuing anything there and the heartbeat handing anything out, as it
-already did for manual requests and rollouts.
+sweep queuing anything there and the heartbeat handing anything out, as for
+manual requests and rollouts.
 
-**Who can change a policy.** It makes the server re-run an installer on every
-device in the customer without anyone clicking Update, so:
+**Who can change a policy.** It re-runs an installer on every device in the
+customer without anyone clicking Update, so:
 
 - a **Business Owner**, for their own customer only;
 - a **technician** whose assignment grants `computers:edit` over the *whole*
@@ -330,24 +320,22 @@ is next online inside the window.
 
 ### The pre-v0.8.2 trap
 
-Only installers from v0.8.2 onward report a RustDesk version, *and* only those
-understand the staged-upgrade instruction in the heartbeat response. An older
-device can therefore be staged for an upgrade it will never apply, and the
-staging will never clear.
+Only installers from v0.8.2 onward report a RustDesk version *and* understand
+the staged-upgrade instruction in the heartbeat response, so an older device
+can be staged for an upgrade it will never apply, and the staging never
+clears.
 
-Those machines need the installer re-run — which they need anyway, for the
-service-config fix in v0.8.2. From v0.15.0 that can be done from the console
-with *Reinstall agent* on the device's Overview tab, provided the machine has
-authenticated with a device secret; one that never has needs a single local
-run first. See [inventory.md](inventory.md). See [clients.md](clients.md#managed-installer).
+Those machines need the installer re-run (they need it anyway, for v0.8.2's
+service-config fix): from the console with *Reinstall agent* on the device's
+Overview tab (v0.15.0), provided the machine has authenticated with a device
+secret; one that never has needs a single local run first. See
+[inventory.md](inventory.md) and [clients.md](clients.md#managed-installer).
 
 Archived devices are skipped when an update is staged.
 
-> **Before 0.19.0 an update could lock a Windows machine out.** Re-running
-> the installer on a device first enrolled before 0.18.22 lost its device
-> secret, so every heartbeat after that was refused and the machine showed
-> offline. The installer no longer does this. Machines it already happened to
-> can be recovered from the console. See
+> **Before 0.19.0 an update could lock a Windows machine out** (a device first
+> enrolled before 0.18.22 lost its device secret, and every heartbeat was
+> refused). Machines it happened to can be recovered from the console:
 > [troubleshooting.md](troubleshooting.md#a-device-went-offline-right-after-update-or-reinstall-agent).
 
 ---
@@ -383,20 +371,19 @@ release recorded in the signed targets), with the recorded label as detail —
 "0.69.0 · installed as 0.67.0; the same agent". A signed device on another
 binary shows its recorded label and *update due*. A standard, Linux or macOS
 agent, a signed agent that has not reported its build, and any device when
-no signed agent is published, show the recorded label exactly as before. This
-is display only: automatic updates still compare the reported build with the
-published one (above), and nothing about when or whether a device is asked
-changed. The stored `agentVersion` is unchanged; the API adds `versionView`
+no signed agent is published, show the recorded label. Display only:
+automatic updates still compare the reported build with the published one.
+The stored `agentVersion` is unchanged; the API adds `versionView`
 (`agentVersionView` on the device record) beside it, and the device list and
 agent coverage CSVs carry *Agent version* (shown), *Agent version recorded*
 and *Agent current*. The rule is `apps/api/src/common/agent-version-view.ts`.
 
 **How it is asked.** The heartbeat response carries the flag that agent already
-acts on — nothing new has to be installed first:
+acts on; nothing new is installed first:
 
 | Agent | Flag | Since | What runs |
 |---|---|---|---|
-| Standard, 0.15.0 and later | `reinstallAgent` | 0.15.0 | the current `windows.ps1`, as *Update agent* does |
+| Standard, 0.15.0 and later | `reinstallAgent`, only to migrate it | 0.202 | the migration to the signed agent; otherwise a standard agent is read-only and is handed nothing to run (`STANDARD_AGENT_READ_ONLY`) |
 | Standard, 0.13.x–0.14.x (no version reported, but a device secret) | `updateRustdesk` | 0.11.0 | the same installer: those heartbeats re-run it on that flag alone |
 | Signed | `reinstallAgent` | 0.24 | `rem0te-agent.exe update`, which installs only what signed metadata lists |
 | Standard, older than 0.13.0 (no device secret) | — | — | **update manually**: nothing such a device says is believed and nothing is handed to it; re-run the installer with an enrolment token from *Add device* (the Agent card gives the command) |
@@ -404,20 +391,18 @@ acts on — nothing new has to be installed first:
 | Linux management worker (`--worker`) | `updateWorker` on its own poll | 0.308 | the worker fetches its signed build through the chain, swaps it atomically and restarts; commits on its first poll, rolls back after five without one (§312) |
 | macOS management worker (`--worker`) | `updateWorker` on its own poll | 0.310 | the same, from `macos/<arch>/rem0te-macos-worker`; launchd restarts it (§312) |
 
-**Where the worker's update shows (0.313).** Once a Linux computer's or a Mac's
-management worker has polled, the device's Agent card has a *management worker*
-block: its build and architecture, whether it is the published signed build
+**Where the worker's update shows (0.313).** Once a Linux or Mac management
+worker has polled, the device's Agent card has a *management worker* block:
+its build and architecture, whether it is the published signed build
 (current, out of date, not checking in, or no published build), when it last
 checked in, and its last self-update in words (installed and confirming,
 updated, rolled back, refused or failed). The page header shows a *Linux
-worker* chip as it does for the Mac's. No digest, or part of one, is shown.
-The attempt history below it is the same as the Windows agent's.
+worker* chip as for the Mac's. No digest, or part of one, is shown. The
+attempt history below it is the Windows agent's.
 
-Production's 0.30.1 and 0.18.25 agents are both in the first row. The table was
-worked out from every tagged `heartbeat.ps1` (`git show <tag>:…`): `reinstallAgent`
-is honoured from v0.15.0, `updateRustdesk` from v0.11.0, and device secrets
-arrived in v0.13.0. Every version since v0.11.0 keeps the same 30-minute floor
-between installer runs.
+Production's 0.30.1 and 0.18.25 agents are both in the first row. The table
+comes from every tagged `heartbeat.ps1` (`git show <tag>:…`). Every version
+since v0.11.0 keeps the same 30-minute floor between installer runs.
 
 **Bounded, so a release never becomes a download loop:**
 
@@ -426,14 +411,14 @@ between installer runs.
 - **Then it waits an hour** for the device to report the new version, and
   backs off: attempt 2 no sooner than 2 hours after attempt 1, attempt 3 no
   sooner than 8 hours after attempt 2.
-- **After the last attempt (3 by default, 1–10) it stops** and the device is
-  shown **Auto-update failing** on its Agent card and in the settings card's
-  failing list. It is not asked again until the next release (a new target
-  starts from zero) or someone clicks *Update agent* (which also resets it).
-- **A global pace**: at most *N* attempts start per hour across the whole
-  platform (default 120, 1–2,000), counted from the history table under a
-  database lock, so it holds across API processes. 5,000 outdated devices
-  take about 42 hours at the default.
+- **After the last attempt (3 by default, 1–10) it stops**, shown as
+  **Auto-update failing** on the Agent card and the settings card's failing
+  list, until the next release (a new target starts from zero) or someone
+  clicks *Update agent* (which also resets it).
+- **A global pace**: at most *N* attempts start per hour across the platform
+  (default 120, 1–2,000), counted from the history table under a database
+  lock, so it holds across API processes. 5,000 outdated devices take about
+  42 hours at the default.
 
 **Holds** — nothing goes out, and the Agent card says which: an *updates*
 containment pause (customer or global); a staged rollout owning the device;
@@ -462,20 +447,18 @@ when that policy also skips devices with a user; and the pace.
   sets the same customer-level mode: *Inherit global (On)*, *On*, *Off* or
   *In maintenance window*. It writes only the customer policy's agent mode
   (`PUT /client-updates/policy/agent-mode`), with the same people, fresh
-  authentication and audit as above. It never changes the RustDesk checkbox:
-  a customer with no policy gets one created with RustDesk updates **off** and
-  the default night window (22:00–05:00 UTC). Windows, sites and groups are on
-  Patching → Client updates.
+  authentication and audit, never the RustDesk checkbox: a customer with no
+  policy gets one with RustDesk updates **off** and the default night window
+  (22:00–05:00 UTC).
 - **Per device (0.46):** the Agent card's *For this device* selector —
   *Inherit (currently: On, from …)*, *On* or *Off* (`Endpoint.agentAutoUpdate`,
   `PUT /endpoints/:id/agent/auto-update`). It beats every policy:
   - **Off** never updates this agent automatically, whatever its group, site
-    or customer say. It also stops an attempt already open, and keeps the
-    device out of the automatic move to the signed agent below.
-  - **On** turns any policy opt-out into *any time, paced*. A *maintenance
-    window* set by the policy that would otherwise govern is kept: On
-    overrides an opt-out, it does not take a device out of its window.
-  - **Inherit** follows the policies, as before.
+    or customer say; it stops an attempt already open, and keeps the device
+    out of the automatic move to the signed agent below.
+  - **On** turns any policy opt-out into *any time, paced*, but keeps a
+    *maintenance window* set by the policy that would otherwise govern.
+  - **Inherit** follows the policies.
 
   It needs `computers:edit` on that device. *On*, and *Inherit* (which may
   turn it back on), need fresh authentication; *Off* never does. Every change
@@ -484,13 +467,13 @@ when that policy also skips devices with a user; and the pace.
   ![The Agent card's Automatic updates block, with the device set to On](screenshots/guide/agent-auto-update-computer.png)
 
   1. **Automatic updates** — the state (*Up to date*, *Update queued*, *Opted out*…) and why.
-  2. **For this device** — *Inherit*, *On* or *Off*; here *On*.
-  3. **Effective** — what applies and where it comes from. The demo server runs with `AGENT_AUTO_UPDATE=off`,
-     so it says *Off* and that the server switch wins over the device's *On*, as it does.
+  2. **For this device** — here *On*.
+  3. **Effective** — what applies and where from. The demo server runs with `AGENT_AUTO_UPDATE=off`,
+     so it says *Off*: the server switch wins over the device's *On*.
 
   ![A customer's page: the Automatic agent updates card, set to On](screenshots/guide/agent-auto-update-business.png)
 
-  1. **For this customer** — *Inherit global*, *On*, *Off* or *In maintenance window*; here *On*.
+  1. **For this customer** — here *On*.
   2. **Effective for this customer** — *Off* on the demo server, for the same reason.
 - **Precedence**, top wins: the platform switch and `AGENT_AUTO_UPDATE=off`
   (either off means nothing is updated) → the device's own setting → device
@@ -498,19 +481,17 @@ when that policy also skips devices with a user; and the pace.
   anywhere every device updates, including a new customer's new device.
 - **Per process:** `AGENT_AUTO_UPDATE=off` stops it in this API process
   (`scripts/run-e2e.sh` and the browser suite set it).
-- **Canary first is not built.** The client-update machinery has no canary
-  notion to reuse cheaply; a cautious customer can set *Off* on its customer
-  policy and *Any time* on a pilot device group's policy, which has the same
+- **Canary first is not built.** A cautious customer can set *Off* on its
+  customer policy and *Any time* on a pilot device group's policy, to the same
   effect by hand.
 
 **Records.** Each attempt is an `AgentAutoUpdateAttempt` row with no requester —
-the device's *Automatic update history* on its Agent card — and is **not** an
-audit entry: one per device per release would bury a log that can never be
-pruned. The settings and the policies that cause them are audited.
+the device's *Automatic update history* on its Agent card — and **not** an
+audit entry (one per device per release would bury a log that can never be
+pruned). The settings and policies that cause them are audited.
 
-**The signed agent's own check.** Before 0.36 a signed agent updated only when
-the portal set a flag. Its heartbeat now also runs `rem0te-agent.exe update`
-by itself about once a day (every 20 hours plus up to 8 hours of jitter), on a
+**The signed agent's own check.** Besides the portal's flag, a signed agent's
+heartbeat runs `rem0te-agent.exe update` by itself about once a day (every 20 hours plus up to 8 hours of jitter), on a
 heartbeat where the portal says it may (`agentSelfCheck`: not opted out, inside
 a *window* policy's window, no updates pause, no rollout, no session). The
 signed pause still stops it inside the agent. This is part of the signed
@@ -521,8 +502,8 @@ today wherever a signed build is published.
 
 **The device list** has *Agent: Agent outdated* (`agent=outdated`): standard
 Windows agents reporting an older version, and signed agents not on the
-published build. An agent that reports no version is under *No agent report*,
-not here — it cannot be told from a RustDesk-only device.
+published build. An agent that reports no version is under *No agent report*
+(it cannot be told from a RustDesk-only device).
 
 **Evidence: I** (`e2e-agent-auto-update.mjs` through the real heartbeat route,
 `unit-agent-auto-update.mjs`, the generated PowerShell parsed and the signed
@@ -535,30 +516,25 @@ Windows device.
 moved to the signed agent without anyone pressing *Upgrade to full agent* —
 one device first (the canary), the rest only after it has reported the
 published build for a soak (default 60 minutes) with no failed update, paced by
-the same per-hour number as automatic updates above. The same opt-out applies:
-a device set to *Off* on its Agent card (0.46), or a customer, site or
-device-group policy whose agent mode is *Off*, opts its
-devices out of this too, and *Window* holds them to the window. A failure
+the same per-hour number as automatic updates. The same opt-out applies (a
+device set to *Off*, or a customer, site or device-group policy whose agent
+mode is *Off*), and *Window* holds them to the window. A failure
 halts it, with its reason, until a Platform Admin resumes or restarts it. In
 **Signed only** it does nothing.
 
 Every move is an ordinary per-device migration request (the same nonce and
-the same fixed script); nothing new runs on a device. The whole process —
-signing set up, a signed agent published, the timestamp kept fresh, devices
-moved — is on **Devices → Full agent**, with the command for each step that is
-not done. Details: [update-signing.md](update-signing.md#moving-devices-automatically-037).
+fixed script); nothing new runs on a device. The whole process (signing set
+up, a signed agent published, the timestamp kept fresh, devices moved) is on
+**Devices → Full agent**, with the command for each step not done. Details: [update-signing.md](update-signing.md#moving-devices-automatically-037).
 `AUTO_MIGRATION_SWEEP=off` stops it in one API process.
 
 ## One device, one agent (0.51)
 
 Once a device's signed agent has reported, it **stays signed** for seven
 days after its last signed heartbeat (`signedSeenAt`), whatever else reports
-from it. Before 0.51 every authenticated report rewrote the update channel,
-and the signed install script's own check-ins (*Register*, *Test-Registered*)
-say no channel. So a signed device read *legacy* for a moment and was handed
-standard things: a `standard_pre015` automatic update, a queued reinstall, the
-old migration again. Its signed tray host was refused as well
-(`TRAY_KEY_REQUIRED`).
+from it. (Before 0.51 the signed install script's own check-ins, which say no
+channel, briefly made a signed device *legacy*, so it was handed standard
+updates and its tray host was refused.)
 
 From 0.51, on a signed device:
 
@@ -575,11 +551,11 @@ From 0.51, on a signed device:
   Agent card says *Two agents are reporting from this device* and gives the
   command to run.
 - **The signed agent removes the standard leftovers** after every successful
-  install, update or migration, and when its tray host starts. By exact name,
-  they are the `Rem0teEnrollment` task, `retry-enroll.ps1`, `enroll.dat`,
+  install, update or migration, and when its tray host starts: by exact name,
+  the `Rem0teEnrollment` task, `retry-enroll.ps1`, `enroll.dat`,
   `tray\tray.json` and the HKLM `Run` value `Rem0teTray`. The shared
-  `Rem0teHeartbeat` task is never deleted: the signed installer has just
-  rewritten it.
+  `Rem0teHeartbeat` task is never deleted (the signed installer has just
+  rewritten it).
 
 A device that really went back to the standard agent is standard again
 seven days after its last signed heartbeat.
@@ -597,7 +573,7 @@ Windows agents that run `rem0te-agent.exe` update only through the offline-signe
 - Older (standard) agents are read-only from 0.202: they report, and are updated only by migrating them to the signed agent.
 
 **From 0.193, signed only is the default once a signed repository is
-configured.** Standard (legacy) agents run unsigned PowerShell that the portal
+configured.** Standard (legacy) agents run unsigned PowerShell the portal
 serves, so in *signed only* they get nothing to run. A server that never chose
 records *signed only* the first time it reads the setting with a repository
 present. **From 0.202 (§194) *Legacy allowed* is retired**: a standard agent is
@@ -621,49 +597,46 @@ Move legacy agents in stages:
    migration off.
 
 The `.exe` download is the signed agent, or a 503 when none is published.
-See *The default is signed only once signing is configured* in
-[update-signing.md](update-signing.md).
-
-All of this is described in [update-signing.md](update-signing.md).
+All of this is described in [update-signing.md](update-signing.md) (*The
+default is signed only once signing is configured*).
 
 **Linux and macOS installers (0.204).** Every publish from 0.204 also signs
 `linux/install.sh`, `macos/install.sh` and `posix/bootstrap.sh` with the
 release's `{version, commit}`, built from the same commit (`git archive`) by
 `apps/api/scripts/build-signed-posix-installers.mjs`; anyone can rebuild them
-from the tag and compare SHA-256s. Nothing per server or per computer is in
+from the tag and compare SHA-256s. Nothing per server or per device is in
 them, so one signature covers every server. Add device then offers the
 verified command ([clients.md](clients.md)), and `sudo rem0te-signed-status`
 prints the two values it pins. A server published before 0.204 has none of
-these targets until the next `sudo rem0te-signed-publish` (or `--republish`);
-until then the console offers only the one-liner, labelled unverified. The
-Linux and macOS sh agents still do not update themselves: re-run the command. The Linux and macOS management workers do (0.308, 0.310, the table above); it is held by the same switches, policies, per-computer Off and updates pause as the Windows agent, and never updates under the signed pause.
+these targets until the next `sudo rem0te-signed-publish` (or `--republish`),
+and offers only the one-liner, labelled unverified. The Linux and macOS sh
+agents do not update themselves: re-run the command. The Linux and macOS management workers do (0.308, 0.310, the table above), held by the same switches, policies, per-device Off and updates pause as the Windows agent, and never under the signed pause.
 
 ## Staged rollouts (v0.20)
 
 **Patching → Client rollouts** controls **which** version, **when**, to
-**whom**, and what counts as done. One-click staging above is still there for
-a single machine. While a device has a rollout job, the rollout owns its
-updates and one-click staging does not also fire.
+**whom**, and what counts as done. One-click staging remains for a single
+machine; while a device has a rollout job, the rollout owns its updates.
 
 ### Supported version pin
 
 *Supported version pin* makes every installer, Connect script and Quick
-Connect download install exactly that RustDesk version instead of the latest
-release. An exact `x.y.z` only. Clear it to go back to latest. Devices
-running an agent older than 0.20.0 ignore the pin, and a rollout that sees one
-install something newer marks that job failed (see below) rather than retrying.
+Connect download install exactly that RustDesk version (an exact `x.y.z`)
+instead of the latest release; clear it to go back. Agents older than 0.20.0
+ignore the pin, and a rollout that sees one install something newer marks
+that job failed rather than retrying.
 
 ### A rollout
 
 Creating one resolves, up front:
 
 - **The exact version and artifact.** The target and the SHA-256 of
-  `rustdesk-<v>-x86_64.exe` are fetched from GitHub and stored. The installer
-  a device fetches for its job installs that version with that digest,
-  never "latest". If GitHub publishes no digest, the rollout is refused unless
-  you allow **signature-only**, in which case the installer requires a valid
-  Authenticode signature instead. That is weaker: any signature Windows
-  reports as valid is accepted, and the signer is logged but not pinned.
+  `rustdesk-<v>-x86_64.exe` are fetched from GitHub and stored; the installer
+  a device fetches for its job installs that version with that digest, never
+  "latest". If GitHub publishes no digest, the rollout is refused unless you
+  allow **signature-only**: a valid Authenticode signature instead, which is
+  weaker (any signature Windows reports as valid is accepted, and the signer
+  is logged but not pinned).
 - **The targets.** Specific devices, whole customers, or both. Both means
   only the listed devices that are in the listed customers. Neither means
   **every** managed device. A device is
@@ -699,14 +672,13 @@ serve its own agent.
   job with no evidence before the verify timeout, retries with exponential
   backoff up to *max attempts*, then fails. Nothing re-runs an installer on
   every heartbeat.
-- **Newer than approved fails at once**, without retrying. It means the
-  device's agent predates the pin.
-- **The failure threshold pauses the rollout.** It is checked on every failure
-  and again before each new batch, so a failed pilot stops the fleet.
-- **Cancel** stops jobs that have not been dispatched. A dispatched job cannot
-  be recalled, because the installer may already be running. It is marked
-  canceled and no longer tracked, so check that device's reported version
-  afterwards.
+- **Newer than approved fails at once**, without retrying: the device's
+  agent predates the pin.
+- **The failure threshold pauses the rollout**, checked on every failure and
+  before each new batch, so a failed pilot stops the fleet.
+- **Cancel** stops jobs not yet dispatched. A dispatched job cannot be
+  recalled (the installer may be running); it is marked canceled and no
+  longer tracked, so check that device's reported version afterwards.
 
 Each device's page shows its update history with the evidence for every step.
 
@@ -720,10 +692,10 @@ rollback. If a version misbehaves:
    or re-run picks up the bad one.
 3. For an affected device: **uninstall RustDesk on it first**, then re-run
    the Rem0te installer, which installs the pinned version and keeps the
-   enrolment. The installer only ever upgrades. With a newer RustDesk present
-   it leaves it alone, so *Reinstall agent* by itself does not downgrade. The
-   uninstall needs someone at the machine, or a tool other than RustDesk:
-   uninstalling RustDesk over a RustDesk session ends that session.
+   enrolment. The installer only ever upgrades, so *Reinstall agent* alone
+   does not downgrade. The uninstall needs someone at the machine, or a tool
+   other than RustDesk (uninstalling it over a RustDesk session ends that
+   session).
 4. Check the device's **Test connection** panel (Diagnostics tab): registration, version and
    heartbeat.
 
@@ -743,15 +715,11 @@ against the latest `rustdesk-server` release, and upgrades both in place.
 
 ### Why this exists
 
-`install.sh` originally installed hbbs only when none was present. Re-running
-it reported "already installed" and left whatever version first landed —
-forever. A deployment could sit two releases behind with nothing anywhere
-surfacing the fact. That is how the WebSocket routes shipped in v0.8.2 came to
-be dead on arrival: 1.1.15 accepts the upgrade on `/ws/id` and immediately
-drops the connection, and nothing said the server was old.
-
-`install.sh` now converges to the latest release on every run, and the Updates
-page can do it without shell access.
+`install.sh` once installed hbbs only when none was present, so a deployment
+could sit releases behind unnoticed; that is how v0.8.2's WebSocket routes
+were dead on arrival (1.1.15 accepts the upgrade on `/ws/id` and immediately
+drops the connection). `install.sh` now converges to the latest release on
+every run, and the Updates page can do it without shell access.
 
 ### What the upgrade does
 
@@ -766,13 +734,12 @@ Root comes from the host helper (`rem0te-hostd`, 0.185): its
 `/usr/local/sbin/rem0te-rustdesk-server-upgrade` with a checked version,
 architecture and the two published SHA-256 digests, and
 `rustdesk-server.restart` runs only `systemctl restart rustdesk-hbbs
-rustdesk-hbbr`. `dpkg` cannot be steered at any other package. (Until 0.185
-these were two sudoers rules.)
+rustdesk-hbbr`. `dpkg` cannot be steered at any other package.
 
-The systemd drop-ins that pass `-k _` are **not** disturbed. They are drop-ins
-precisely because the `rustdesk-server` package owns those unit files and an
-in-place edit is silently reverted on upgrade, which would reopen registration
-and the relay to anyone who found the host.
+The systemd drop-ins that pass `-k _` are **not** disturbed: the
+`rustdesk-server` package owns the unit files, and an in-place edit is
+silently reverted on upgrade, reopening registration and the relay to anyone
+who found the host.
 
 ### The restart window
 
@@ -792,8 +759,8 @@ sudo deploy/scripts/hbbs-probe.py <rustdesk-id>
 ### Version floor worth knowing
 
 **1.1.16** is the minimum for RustDesk over WebSocket on 443. The Updates page
-flags anything older with *No WebSocket support*, because the failure mode is
-otherwise invisible — the routes answer, then hang up.
+flags anything older with *No WebSocket support*; otherwise the failure is
+invisible (the routes answer, then hang up).
 
 ### By hand
 

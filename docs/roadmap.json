@@ -12505,12 +12505,15 @@
       "area": "security",
       "title": "Owner-approved public commitments on backdoors, customer data, telemetry and advisories",
       "docs": "docs/security-transparency.md",
-      "scope": "future",
-      "scopeReason": "Business commitments need the owner's approved wording; 0.318 records the technical basis and the open decisions in docs/security-transparency.md.",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.322.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "0.318 public commitments review: disclosure and remediation targets are owner-approved and kept; no-backdoor, no-telemetry, not-selling-data and advisory-publication commitments are not stated and are left to the owner."
+      "tests": [
+        "scripts/check-security-invariants.mjs",
+        "scripts/unit-trust.mjs"
+      ],
+      "note": "0.318 public commitments review: disclosure and remediation targets are owner-approved and kept; no-backdoor, no-telemetry, not-selling-data and advisory-publication commitments were not stated and were left to the owner. Built in 0.322.0 at the owner's decision of 2026-12-30 (§341): the four approved sentences are in .github/SECURITY.md (Commitments) and docs/security-transparency.md, and are claims commitment.* in security/trust-inputs.json marked as the owner's policy or process statements, none verified. No telemetry is bound to check-outbound.mjs and the outbound inventory at 81e09d34 (0.321.1, unreleased), bounded to that build, with no network observation. Advisories: none published on 2026-12-30 (gh api, read-only), so that claim is unknown (rel.first-security-advisory). §341 checks the wording, the status rules and the evidence binding. Moved from future scope: the owner approved the wording."
     },
     {
       "id": "rel.public-release-evidence-gap",
@@ -12628,6 +12631,178 @@
       "note": "Found building sec.session-authz-timing (0.320). Every console call on a terminal or transfer re-checks scope and capability, so a person who lost access can do nothing more, but no AccessRevokedEvent listener ends the session: the shell or transfer runs on until its idle (15 min) or hard (60 min) limit or until someone ends it. Needs a listener in the remote-ops module ending the person's live sessions with an audited reason, which changes §201's listener list (owner's agreement). Read from the source, not run."
     },
     {
+      "id": "sec.exec-contract",
+      "area": "security",
+      "title": "Every process start in first-party code held to one execution contract, on a reviewed list CI enforces",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.0 (§348, the owner's defensive-coding directive of 2026-12-30, its §13). Inventory of every exec site in the API (5 files), the web runtime (none), the Go agent and workers (25 files importing os/exec, each with its count of starts and of starts with no context) and the Rust launcher (2, RustDesk only); check-security-invariants.mjs fails on any new site until it is reviewed and listed. Four API reads that ran a host tool by name through PATH with the API's whole environment (and two with no timeout or output cap) now go through common/fixed-exec.ts runFixed: absolute allowlisted programs, argument arrays, no shell, a minimal environment, a killing timeout, an output cap, the exit status returned. Two agent reads of RustDesk that waited with no bound now have a context timeout (go vet for Windows; not run on a real Windows computer). Evidence: unit-defensive-contracts.mjs (CI) and check-security-invariants.mjs §348. Readiness none: not deployed. 0.325.1: the launcher checks the peer ID and the --config value at its last boundary before RustDesk starts (launch.rs unit tests, run by CI's cargo test; not run on this host, which has no Rust toolchain).",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.apikey-live-standing",
+      "area": "security",
+      "title": "An API key's rights end at once with its creator, business, platform container or itself",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.2",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.2 (§349, the owner's defensive-coding directive of 2026-12-30, its §17). resolveBearer reads the key, its business, its platform container and its creator from the database on every request (no cache) and refuses a revoked or expired key, an inactive or archived business, a disabled container (the missing check, fixed here) and a creator no longer active or an owner. Evidence: unit-defensive-contracts.mjs §349 (CI, database double) and check-security-invariants.mjs §349; e2e-authz-matrix.mjs (0.325.6) proves each refusal through the API; 0.325.7 gave unit-auth-session-mfa.mjs's database double its platform container and a disabled-container case. Readiness none: not deployed.",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "apps/api/scripts/unit-auth-session-mfa.mjs",
+        "apps/api/scripts/e2e-authz-matrix.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.strict-query-values",
+      "area": "security",
+      "title": "List routes refuse malformed query values, and inline-typed bodies are validated DTOs",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.3",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.3 (§350, the owner's defensive-coding directive of 2026-12-30, its §15). common/query-params.ts reads page, limit, days, dates, status and bounded text strictly (400 BAD_QUERY naming the parameter) on the device list, notes, sessions and stats, audit, Quick Connect and the public computers list, which passed NaN, negative offsets, Invalid Dates and unknown enum values to the database (500s) and, for notes, had no page-size ceiling. Access mode, password and TRMM link take DTOs; device DTO text fields are bounded. Evidence: unit-defensive-contracts.mjs §350 (CI; the real ValidationPipe over the DTOs) and check-security-invariants.mjs §350; e2e-authz-matrix.mjs (0.325.6) through the API. Not every list route in the API was converted: only the ones the audit found loose. Readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.implicit-string-conversion",
+      "area": "security",
+      "title": "The global ValidationPipe turns a number or an object sent for a string field into text before validation",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.325.3 (the defensive-coding audit, §350): main.ts's ValidationPipe sets enableImplicitConversion, and class-transformer converts a non-string sent for a property typed string with String(value), so 123 and {\"a\":1} pass @IsString() as \"123\" and \"[object Object]\"; for numbers, true and \"\" become 1 and 0. The boolean form was fixed by @StrictBoolean() (sec.strict-boolean-fields). A potential issue, not reviewed field by field. Fix candidates: a strict string decorator applied per field with a test per DTO, or turning implicit conversion off with explicit @Type() where numbers come from query strings; either touches every DTO."
+    },
+    {
+      "id": "sec.error-log-hygiene",
+      "area": "security",
+      "title": "Error logs and bodies carry no query string, and each log entry is one line",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.4",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.4 (§351, the owner's defensive-coding directive of 2026-12-30, its §20). GlobalExceptionFilter logs and returns the request path without its query string (install, enrolment, invite and MDM callback links carry tokens there), bounded, control characters escaped; both entry points log through SafeConsoleLogger, which writes each message as one line. Evidence: unit-defensive-contracts.mjs §351 (CI) and check-security-invariants.mjs §351; e2e-authz-matrix.mjs (0.325.6) checks an error body and the API log through the API. Readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.file-intake-bounds",
+      "area": "security",
+      "title": "The RustDesk client cache download and the branding logo upload are bounded and judged by their bytes",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.5",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.5 (§351, the owner's defensive-coding directive of 2026-12-30, its §16 and §18). The client cache download has a deadline, a stall timeout, a size cap, an exclusive 0600 temporary file and follows redirects only to GitHub's download hosts over https; the logo upload is held in memory, sniffed by magic bytes, named by its real type and written exclusively then renamed. Evidence: unit-defensive-contracts.mjs §351 (CI: redirect rule, bounds, sniff) and check-security-invariants.mjs §351. The logo route itself has no behavioural test (Platform Admin only); the download was not run against GitHub (no outside service in tests). Readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.authz-regression-matrix",
+      "area": "security",
+      "title": "A table-driven authorization regression suite: seven identities, own and other resources, refusals with no side effect",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.6",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.6 (the owner's defensive-coding directive of 2026-12-30, its §27). e2e-authz-matrix.mjs (run-e2e.sh, scratch database, loopback API): anonymous, end user, technician, business owner, Platform Admin, API key and temporary grant against their own and another business's device; refused writes leave the device row, tags and action queue unchanged and another business's queued action uncanceled; API-key demotion, revocation, expiry and container disable, capability removal, sign-out and a closed grant window each refuse the next request; malformed list parameters are 400s naming them; no query string in an error body or the log. Retries and argument separation are proven elsewhere (e2e-action-retry, §348's unit). Readiness none.",
+      "tests": [
+        "apps/api/scripts/e2e-authz-matrix.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.action-retry-claim-lease",
+      "area": "security",
+      "title": "An action retry's claim is released if the process stops between claiming and requesting",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §19): a retry claim has no lease, so a target claimed by a process that then stopped is never retried and never marked exhausted. Releasing a stale claim must first look for a retry job already made, so a retry is never requested twice. No migration needed (the claim time is stored). Read from the source, not reproduced."
+    },
+    {
+      "id": "sec.redelivery-reauthorization",
+      "area": "security",
+      "title": "Re-check authorization before re-delivering an already dispatched action",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §19): a plan re-delivered to a device after its first delivery is not re-authorized; the device's journal prevents a second run, so the exposure is the delivery itself. Needs a decision on what a re-delivery refused mid-flight reports. Read from the source."
+    },
+    {
+      "id": "sec.rollout-cancel-step-plan",
+      "area": "security",
+      "title": "Cancelling a Proxmox rollout always cancels its live step plan",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §19): a suspicion, not confirmed, that a rollout cancelled by an approver who may not cancel plans can leave its current step plan approved. Needs a test that cancels as each role and checks the step plan's state."
+    },
+    {
+      "id": "sec.csrf-origin-check",
+      "area": "security",
+      "title": "Refuse cross-origin state-changing requests made with the session cookie",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §17): cross-site request protection rests on SameSite=Strict cookies and the CORS allowlist; there is no CSRF token and no Origin or Sec-Fetch-Site check, which leaves a same-site sibling host or a deployment without Secure cookies. A server-side Origin check for cookie-authenticated unsafe methods is the candidate; it needs the browser and installer suites run against it."
+    },
+    {
+      "id": "sec.session-idle-timeout",
+      "area": "security",
+      "title": "Session idle timeout and renewal",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §17): a console session has an absolute expiry (8 hours) and server-side revocation on sign-out, password, MFA, suspension and role changes, but no idle timeout and no renewal; the cookie's lifetime is fixed while the token's is configurable. Needs an owner decision on the idle limit."
+    },
+    {
+      "id": "sec.secrets-off-command-lines",
+      "area": "security",
+      "title": "Keep enrolment tokens and passwords off process command lines",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §20): the MSI build, the agent's install command and the RustDesk password change pass a secret as a command-line argument, readable from the process list while the process runs. Moving them to stdin or a 0600 file needs agent and MSI changes and a lab run."
+    },
+    {
+      "id": "sec.audit-denials",
+      "area": "security",
+      "title": "Record refused state-changing requests in the audit log",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §20): audit rows carry actor, resource, time and the action (the outcome implied by the action name), and device-side refusals are recorded, but a console request refused for permission (cancel, reconcile, rollout changes, maintenance edits, ending another person's terminal) writes no row. Needs a decision on volume and which refusals to record."
+    },
+    {
       "id": "agent.signed-pause-remote",
       "area": "security",
       "title": "A device-side signed stop for the background terminal and file transfer",
@@ -12660,6 +12835,170 @@
       "testing": "none",
       "readiness": "none",
       "note": "Recorded in 0.320 (rel.release-assets-evidence): the signed repository's targets carry SHA-256 and length under TUF signatures, and release-evidence.mjs now lists them as a checksum file, but no per-binary SBOM or provenance exists."
+    },
+    {
+      "id": "sec.step-up-default-ask-four",
+      "area": "security",
+      "title": "Confirm it is you asks by default on a new installation for four actions; an upgrade keeps its values",
+      "docs": "docs/sign-in.md",
+      "release": "0.322.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-confirm-policy.mjs",
+        "apps/api/scripts/e2e-confirm-policy.mjs"
+      ],
+      "note": "Built in 0.322.0 at the owner's decision of 2026-12-30 (§340). credential.reveal, apikey.create and monitoring.eventcollect default to ask; activating a temporary technician grant gets its own key, temporary.activate (ask), split from temporary.access, which keeps deciding and stays off. Upgrade: migration 0400 writes each key's previous effective value (off, or temporary.access's value for activation) only where users exist and never over a saved row, so an upgraded installation does not change silently. Tests keep the two apart: unit-confirm-policy.mjs (no rows: the four ask; 0400's off rows: they do not; 0400's SQL shape) and e2e-confirm-policy.mjs (HTTP defaults on no rows; 0400 run in a rolled-back throwaway schema: no users writes nothing, users write four off rows, saved rows are kept and activation inherits temporary.access). §62's ask-by-default list (5 to 9), §62's per-file list (temporary-access.service.ts) and §338's default pattern changed in the same commit, disclosed. Simulated only; readiness none (not deployed)."
+    },
+    {
+      "id": "rel.release-notes-range",
+      "area": "releases",
+      "title": "Release notes for a version range from CHANGELOG.md, security fixes first, unreleased versions labelled",
+      "docs": "docs/release-publishing.md",
+      "release": "0.322.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "scripts/unit-release-notes.mjs"
+      ],
+      "note": "Built in 0.322.0 (§341): scripts/release-notes.mjs --from --to [--published-through] [--include-unreleased] [--headings-only]; offline, deterministic, never publishes. Tested on a synthetic changelog (scripts/fixtures/release-notes-changelog.md) in CI's check job. Run once by hand on the real changelog (0.191.2 to 0.321.1): 274 versions; --headings-only gives about 60 KB, under GitHub's 125,000-character release body."
+    },
+    {
+      "id": "rel.release-publishing-guide",
+      "area": "releases",
+      "title": "Maintainer steps to publish a release from main and verify its attached evidence",
+      "docs": "docs/release-publishing.md",
+      "release": "0.322.0",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Written in 0.322.0 (§341): docs/release-publishing.md (NOT_IN_APP): the commit (main after the stack merges), the evidence bundle and notes, the owner's create and publish, what release-assets.yml attaches, gh attestation verify, and the 157 stale drafts (v0.104.0 to v0.224.0; their fate is the owner's decision). release-assets.yml checked statically on 2026-12-30 (YAML parses, actions pinned, bash -n on every run block, a stub-gh simulation of the checksum steps); actionlint not run locally (not installed; CI's security-scans.yml runs it). Nothing published."
+    },
+    {
+      "id": "rel.first-security-advisory",
+      "area": "releases",
+      "title": "Exercise the advisory commitment: publish a GitHub Security Advisory for a fixed vulnerability",
+      "docs": ".github/SECURITY.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.322 (2026-12-30): the owner committed that fixed vulnerabilities are published as GitHub Security Advisories, and none has been published (gh api repos/agit8or1/rem0te/security-advisories returned an empty list). Needs the owner: which past fixes qualify, the reporter's agreement where there is one, and publishing. Until then commitment.security-advisories stays unknown."
+    },
+    {
+      "id": "auth.username-sign-in",
+      "area": "security",
+      "title": "Sign in with a username (the email still accepted), as ClientSt0r's staff sign-in does",
+      "docs": "docs/sign-in.md",
+      "release": "0.323",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-username.mjs",
+        "apps/api/scripts/e2e-username-sign-in.mjs",
+        "apps/api/scripts/e2e-username-upgrade.mjs"
+      ],
+      "readiness": "none",
+      "note": "The owner's request of 2026-12-30. Built in 0.323 (§342–§343): User.username (migration 0410: 3–150 of [a-z0-9@.+_-], stored lowercased, unique, NOT NULL, CHECK; every existing account backfilled from its email's local part, collisions numbered in creation order; an insert with none gets one from the same SQL). POST /auth/login takes username (and email as its old name), looked up as a username first, then an email; lockout per account, rate limit per address, TOTP, passkeys and SSO unchanged; an unknown name costs an argon2 verify against a dummy hash and gets the wrong password's answer. Sign-in page asks for Username (autocomplete=username); My account shows and changes it with the current password; a Platform Admin changes anyone's (Users, Access control → Platform Admins) after permissions.change, audited USER_USERNAME_CHANGED; set-username CLI (dist/cli/set-username.js) for the server; the seed's first admin is admin (SEED_ADMIN_USERNAME). Tested by unit-username.mjs (CI) and, in run-e2e.sh, e2e-username-sign-in.mjs and e2e-username-upgrade.mjs against a scratch API and databases. No real person has signed in by username on a real server, so readiness none."
+    },
+    {
+      "id": "docs.signin-screenshot-username",
+      "area": "console",
+      "title": "Regenerate the sign-in guide screenshot, which still shows the Email field",
+      "docs": "docs/technician-guide.md",
+      "release": "0.323",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.323 (auth.username-sign-in): docs/screenshots/guide/tech-01-signin.png predates the Username field; screenshots.mjs now selects #username, but regenerating needs the isolated docs stack (docs/screenshots.md), which this batch did not stand up. The guide's numbered key says the picture predates the change."
+    },
+    {
+      "id": "docs.api-reference-bundle-headroom",
+      "area": "releases",
+      "title": "Regenerate docs/API-REFERENCE.md without pushing the in-app docs bundle past §231's bound",
+      "docs": "docs/API-REFERENCE.md",
+      "release": "0.323",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.323 (auth.username-sign-in): docs/API-REFERENCE.md at 0.321.1 already lacks 12 routes (installation health, Linux package software, the curated feed, signed policy and others) and 0.323's PATCH /users/:userId/username. Regenerating it (scripts/gen-api-reference.mjs) adds about 1.5 KB of markdown, which with 0.323's sign-in docs takes apps/web/lib/docs-content.generated.ts past §231's 5,333,333 bytes (0.321.1 was at 5,329,036). The bound is not to be raised; the page needs to leave the bundle, shrink, or the bundle needs room another way. Not regenerated in 0.323. CI does not check the page against the route table."
+    },
+    {
+      "id": "sec.feature-security-contract",
+      "area": "security",
+      "title": "Feature security contract: template, pull request section and instructions for every new feature",
+      "docs": "docs/feature-security-contract.md",
+      "release": "0.324.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.324.0 (the owner's security directive of 2026-12-30, development instructions; §344), UNRELEASED. docs/feature-security-contract.md (NOT_IN_APP) is the reusable contract: authorization, input contract, side effects, failure behaviour, secret handling, tests and exceptions, with the approved interfaces, test commands, decision rules and exception process; .github/pull_request_template.md (new) has the Security contract section; CLAUDE.md, AGENTS.md, CONTRIBUTING.md and .github/SECURITY.md say every feature carries it and that generated and AI-edited code gets the same controls. §344 (CI) checks the files, their headings, the references and that no private path is named. Nothing can check that a pull request filled it in: that is review."
+    },
+    {
+      "id": "sec.release-decision",
+      "area": "security",
+      "title": "Release decision record bound to commit, policy and artifact, never allowed from missing evidence",
+      "docs": "docs/security-invariants.md",
+      "release": "0.324.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-release-decision.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.324.0 (directive release-decision section; §345), UNRELEASED. scripts/release-decision.mjs: JSON decision bound to repository, commit, base, workflow and run, a policy digest (invariants script and page, .scan-exceptions.json, every workflow), scanner pins, lockfile digests and the artifact digest; runs count only through trust-v1 overlayRun (repo, head repo, workflow, event, scope, SHA; never a pull request), this run's jobs only from needs inside ci.yml on a push to main; missing, skipped, cancelled, unavailable, pending, stale, failed or mismatched never allows; --verify refuses replay against another commit, changed policy, lockfiles or artifact, expiry and tampering. unit-release-decision.mjs (118 cases, synthetic fixtures) runs in CI's check job. ci.yml's release-decision job runs it ADVISORY ONLY on pushes to main (continue-on-error, read-only, no secrets, nothing needs it); it has not run on GitHub. It cannot see security-scans or source evidence runs from inside ci.yml, so it reports them missing (sec.release-decision-evidence)."
+    },
+    {
+      "id": "sec.release-decision-evidence",
+      "area": "security",
+      "title": "Feed the release decision every workflow's result for the commit, and decide whether it gates releases",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.release-decision (0.324.0): inside ci.yml the decision sees only check, audit and installer (needs); security-scans.yml and msz-source-evidence.yml results for the same commit need a trusted job that collects run records after they complete (a schedule, release or workflow_dispatch job with actions: read), which is a new permission, and whether the decision then blocks tagging or publishing is the owner's decision. Until then publish-release and deploy-production are always denied in CI, by design."
+    },
+    {
+      "id": "sec.control-matrix",
+      "area": "security",
+      "title": "Stack profiles and the security control-to-test matrix, checked against the workflows",
+      "docs": "docs/security-control-matrix.md",
+      "release": "0.324.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-matrix.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.324.0 (directive stack-profile and control-to-test sections; §346), UNRELEASED. security/stack-profiles.json: TypeScript, Go, Rust, PowerShell, POSIX sh, Python, SQL migrations and workflows, each tool with version, pin (checked against the file that fixes it), rules, command, CI job and step (checked to exist) and known limits. security/control-matrix.json: 13 control areas (execution, input, files, authentication, authorization, jobs, secrets, egress, audit, update integrity, dependencies, CI, regression library) mapped to invariant sections, tests (whether CI runs each, from ci.yml and run-e2e.sh) and CI steps; all 13 PARTIAL with their gaps, none COMPLETE. gen-security-matrix.mjs --check (CI) writes docs/security-stack-profiles.md, docs/security-control-matrix.md (both NOT_IN_APP) and CSV and JSON exports. The directive's section-by-section titles are not in the repository, so areas are named by subject (sec.control-matrix-gaps)."
+    },
+    {
+      "id": "sec.control-matrix-gaps",
+      "area": "security",
+      "title": "Close the gaps the security control matrix lists for its PARTIAL areas",
+      "docs": "docs/security-control-matrix.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.control-matrix (0.324.0): All 13 areas are PARTIAL. The largest gaps: no completed code-wide audit of exec sites, input validation, file handling, jobs and secrets (the parallel batch W2's audit had not reported; map its results and regression library here when they land); no proof that every configured outbound destination refuses private addresses; no check that every privileged action writes an audit row; no SQL linter; the Rust toolchain and Postgres image are not pinned by version or digest; the Python helpers' pip requirements are not vulnerability-scanned in CI. The matrix names areas by subject because the owner's directive text (sections 13 to 21 and 27) is not in the repository; the per-section mapping needs that text."
+    },
+    {
+      "id": "sec.file-inventory",
+      "area": "security",
+      "title": "File inventory: every tracked file classified, with the stack profile that checks it",
+      "docs": "docs/security-invariants.md",
+      "release": "0.324.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-security-matrix.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.324.0 (directive file-inventory section; §347), UNRELEASED. scripts/security-file-inventory.mjs classifies every tracked file by security/file-inventory-rules.json: first-party code by component (api, web, launcher, agent, CI helpers, repository tooling), tests and fixtures, docs (and docs CI reads), generated files with their generator, the vendored Connect kit with its source, binaries and assets, migrations, installers, workflows, infrastructure and configuration; per category, files a stack profile checks and the reason for the rest. security/file-inventory.json holds counts, denominators and SHA-256 digests of each category's sorted paths, never paths. --check (CI) fails on drift, an unclassified file, an unexplained exclusion or a generated category without its generator. Every change that adds, moves or removes a file must regenerate it."
     }
   ]
 }

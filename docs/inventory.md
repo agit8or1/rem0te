@@ -11,9 +11,9 @@ Overview**, **Software** and **Event logs** (the tabs are described in
 
 ## The shape of it
 
-Rem0te has no channel to reach into a device. It never has — a Connect
-happens because the API hands out a credential, not because it talks to the
-machine. Inventory works the same way, and everything below follows from it:
+Rem0te has no channel to reach into a device: a Connect happens because the
+API hands out a credential, not because it talks to the machine. Inventory
+works the same way:
 
 ```
   Console                        Endpoint
@@ -32,23 +32,19 @@ machine. Inventory works the same way, and everything below follows from it:
      |<-----------------------------|
 ```
 
-**Nothing here is synchronous.** Pressing *Refresh* on the Overview tab queues
-a collection; the machine performs it on its next heartbeat, up to about three
-minutes later. The UI says so rather than spinning, because a spinner with no
-explanation reads as a hang.
-
-This reuses the channel the credential rotation and the RustDesk client upgrade
-already ride on. There is deliberately no second protocol, and no push channel
-to secure.
+**Nothing here is synchronous.** *Refresh* on the Overview tab queues a
+collection; the machine performs it on its next heartbeat, up to about three
+minutes later, and the UI says so rather than spinning. It is the channel
+credential rotation and RustDesk client upgrades use; there is deliberately no
+second protocol and no push channel to secure.
 
 ---
 
 ## What is collected, and how often
 
-Three different things can be out of date on a managed machine — the **Rem0te
-agent**, the **RustDesk client**, and the machine's own **Windows updates** —
-and they are updated by three different mechanisms. The Overview tab names each
-rather than merging them.
+Three things can be out of date on a managed machine — the **Rem0te agent**,
+the **RustDesk client**, and its own **Windows updates** — each updated by its
+own mechanism, and the Overview tab names each.
 
 | What | Cadence | Cost on the device |
 |---|---|---|
@@ -59,29 +55,26 @@ rather than merging them.
 | Printers (0.240) — name, driver, port, shared, default, network or local, status | With the full specs | One CIM query (`Win32_Printer`); `lpstat -p -d -v` on Linux and macOS |
 | Monitored services and event-log queries (0.29) | **Every heartbeat**, only those a monitor asks for | One `Get-Service`, one bounded `Get-WinEvent` per query |
 
-The Windows Update scan is the expensive one. It starts the Windows Update
-agent and goes out to whatever update source the machine is pointed at, which
-is why it is a separate command on its own slow cadence rather than part of the
-inventory pass. Its timestamp is separate too: *Collected 4m ago* on the
-Overview tab does **not** mean the update list was re-checked then.
+The Windows Update scan is the expensive one (it starts the Windows Update
+agent and goes out to the machine's update source), so it is a separate
+command on its own slow cadence, with its own timestamp: *Collected 4m ago* on
+the Overview tab does **not** mean the update list was re-checked then.
 
 The Resources card at the top of the Overview tab — CPU, memory and system
-disk — is fed by the per-heartbeat sample and carries its own timestamp,
-`liveSampledAt`. That is separate from `collectedAt` on purpose: one moves
-every three minutes and the other every six hours, and one timestamp for both
-would let a gauge claim a freshness it does not have.
+disk — is fed by the per-heartbeat sample, with its own timestamp,
+`liveSampledAt`, apart from `collectedAt` (one moves every three minutes, the
+other every six hours).
 
-Everything here is still a **snapshot**, not a live feed — a gauge on that card
-is minutes old, not seconds — and every card says when its contents were taken.
-The one genuinely live view in Rem0te is the host health on System status
-(Platform Admins; it was on the dashboard until 0.31), which describes this
-server rather than a device.
+Everything here is a **snapshot**, not a live feed — a gauge is minutes old,
+not seconds — and every card says when its contents were taken. The one live
+view in Rem0te is the host health on System status (Platform Admins), which
+describes this server, not a device.
 
 ---
 
 ## "This device cannot report its specs yet"
 
-Two different messages, two different causes, and they are worth telling apart.
+Two messages, two causes:
 
 **"…cannot report its specs yet"** — the machine enrolled before per-device
 secrets existed, so it has no `agentSecretHash`. The server takes *nothing* it
@@ -90,35 +83,28 @@ inventory report. Re-run the managed installer on it. See
 [clients.md](clients.md).
 
 **"Specs have not been collected yet"** — the machine is authenticated, but its
-agent is older than v0.14.0 and does not understand the command queue. It will
-keep being handed an inventory command and will never answer, and after four
-heartbeats the queue gives up and says so on the command rather than retrying
-forever. Re-running the installer replaces the heartbeat script, which is what
-actually upgrades the agent.
+agent is older than v0.14.0 and does not understand the command queue; after
+four heartbeats the queue gives up and says so on the command. Re-running the
+installer replaces the heartbeat script, which upgrades the agent.
 
 ### Upgrading the agent
 
 **Devices → *the machine* → Overview → Reinstall agent** re-runs the
 installer on the next heartbeat. The installer is idempotent: it keeps the
 server configuration, the permanent password and the enrolment, and replaces
-the heartbeat script. That is what upgrades the agent.
+the heartbeat script.
 
-Use this rather than staging a client upgrade. **Updates → RustDesk Clients**
-re-runs the installer as a side effect, but it filters on the client version
-and skips any device already on the latest release — so it cannot reach the
-machines that are otherwise healthy, which is usually most of them.
+Use this rather than staging a client upgrade: **Updates → RustDesk Clients**
+skips any device already on the latest client release, usually most of them.
 
 > **A machine that has never authenticated with a device secret cannot be
-> reinstalled from the console**, and the button says so rather than accepting
-> the request. The heartbeat only hands work to an authenticated device, so
-> staging for an unbound one would look like it worked and never run. Run the
-> installer on that machine once, locally, and it can be managed from here
-> afterwards.
+> reinstalled from the console**, and the button says so: the heartbeat only
+> hands work to an authenticated device. Run the installer on that machine
+> once, locally, and it can be managed from here afterwards.
 
 The agent version is shown on the Overview tab next to the RustDesk client
 version. It is baked into the installer at generation time, so it names the
-platform version whose installer last ran — which is exactly the question when
-a machine is reporting nothing.
+platform version whose installer last ran.
 
 **An agent behind the platform version is not necessarily out of date.** The
 agent only changes when the generated heartbeat script changes, which is rarer
@@ -127,11 +113,9 @@ compares a reported agent against `AGENT_CONTRACT_VERSION` in
 `apps/api/src/common/agent-contract.ts` — the last version in which the agent
 actually changed — and flags it only when it falls short of that.
 
-Comparing against the platform version instead, which is what this did at
-first, marks the whole fleet outdated on every release including a
-documentation fix, next to a button offering a ~40 MB reinstall per machine.
-That trains people to ignore the one case that matters. If you change the agent,
-bump that constant in the same commit.
+Comparing against the platform version would mark the whole fleet outdated on
+every release, next to a ~40 MB reinstall per machine. If you change the
+agent, bump that constant in the same commit.
 
 ---
 
@@ -148,11 +132,11 @@ device**) now installs the **standard Linux agent** alongside RustDesk:
 | `/etc/rem0te-agent.secret` | The device secret, root-only (`0600`); the agent refuses to run if it is any looser |
 | `/var/lib/rem0te-agent/` | From 0.201, only after a rotation: the rotated secret (`secret.current`) and one being confirmed (`secret.next`), root-only (`0700`, files `0600`). `/etc` is read-only to the agent, so this is where it writes; re-running the installer folds `secret.current` back into `/etc/rem0te-agent.secret` |
 
-It authenticates exactly as the Windows agent does: the installer generates the
+It authenticates as the Windows agent does: the installer generates the
 device secret, the enrolment claim binds its hash to the device, and every
-heartbeat carries it. There is no first-sight binding — a heartbeat whose
-secret the server does not hold gets liveness at most, and the agent logs
-that the device needs re-installing from an enrolment link. On the device
+heartbeat carries it. No first-sight binding: a heartbeat whose secret the
+server does not hold gets liveness at most, and the agent logs that the
+device needs re-installing from an enrolment link. On the device
 list and the workspace it is shown as **Standard (Linux)**; a Linux device
 installed before 0.32 never sends an agent version and stays *RustDesk only*.
 
@@ -165,8 +149,8 @@ time zone, CPU model, cores, threads and speed, every real filesystem from
 `df` (pseudo-filesystems and duplicates dropped) and, where `/sys/class/dmi/id`
 is readable, manufacturer, model, serial, chassis and BIOS.
 
-**Pending updates** come from whatever the device's package manager already
-knows; nothing refreshes a repository or changes a package:
+**Pending updates** come from what the device's package manager already knows;
+nothing refreshes a repository or changes a package:
 
 | Package manager | Command | Restart pending |
 |---|---|---|
@@ -186,15 +170,13 @@ the device's *Software* tab, read-only (no Managed software, no Uninstall):
 
 The agent sorts by name, keeps the first 500 (what the server keeps) and
 sends how many it found; the tab says *Showing the first 500 by name of N*
-when the cap cut it short, and a cut list is not compared for change
-history, because one install early in the alphabet would push a package off
-the end and read as its removal. It uses `dpkg-query -W` and `rpm -qa`,
-which only read.
+when the cap cut it short, and a cut list is not compared for change history
+(one install early in the alphabet would push a package off the end and read
+as its removal). It uses `dpkg-query -W` and `rpm -qa`, which only read.
 
-A scan the agent answers with a failure is not re-staged on the next heartbeat;
-the automatic collection waits an hour before asking again (an operator's
-*Scan now* is not held back). Before this, a device that could not answer was
-given a fresh scan every three minutes.
+A scan the agent answers with a failure is not re-staged on the next
+heartbeat; the automatic collection waits an hour (an operator's *Scan now*
+is not held back).
 
 **Security facts** (0.126) are sent with the inventory pass: whether ufw,
 firewalld or nftables is filtering, whether the root filesystem is on LUKS
@@ -204,10 +186,9 @@ AppArmor. Each is a status read; a fact it cannot read is not sent. They become
 the device's [security findings](security-findings.md#macos-and-linux-0126).
 
 **What it does not do.** It is read-only and acts on nothing the server
-sends. From the heartbeat response it extracts command ids and three fixed
-names — inventory refresh, update scan, and an event-log query, which it
-answers with "Event logs are Windows-only" so the request closes rather than
-expiring. Credential rotation, reinstall, RustDesk client updates, monitor
+sends. From the heartbeat response it takes command ids and three fixed names
+— inventory refresh, update scan, and an event-log query, answered with "Event
+logs are Windows-only" so the request closes rather than expiring. Credential rotation, reinstall, RustDesk client updates, monitor
 queries (services, events), diagnostics and approved actions are ignored; the
 console refuses to stage rotation, reinstall and event-log queries for a Linux
 device (`LINUX_AGENT_READ_ONLY`; from 0.309 a rotation, and from 0.315.1 a
@@ -222,10 +203,9 @@ server strips control characters again from every device-reported name
 ### Headless and the Linux management worker (0.256)
 
 A Linux computer can be enrolled with **no RustDesk** (`--headless`): it is
-named by a management ID kept in `/etc/rem0te-agent.conf` (`MANAGEMENT_ID=`,
-`rm-` and 32 lower-case hex), which the agent reads with `sed` and sends in
-place of a RustDesk ID. Everything else above is the same: the same secret,
-the same three commands, the same read-only rules.
+named by a management ID in `/etc/rem0te-agent.conf` (`MANAGEMENT_ID=`, `rm-`
+and 32 lower-case hex), read with `sed` and sent in place of a RustDesk ID.
+Everything else above is the same: secret, three commands, read-only rules.
 
 <a id="the-linux-management-worker-0256"></a>
 **The Linux management worker** (`--worker`) is a separate, signed Go binary,
@@ -267,19 +247,19 @@ sudo systemctl daemon-reload
 
 The installer's `--uninstall` also stops and removes the Linux management
 worker (`rem0te-linux-worker.service`, its binary and `/var/lib/rem0te-worker`)
-when it was installed. This removes the timer, the script, its config and the device secret; RustDesk
-stays (`apt remove rustdesk`). Archive the device in Rem0te as well:
-re-installing later needs a new enrolment link, because the server still holds
-the old secret's hash. Logs while it is installed: `journalctl -u rem0te-agent`.
+when installed. This removes the timer, script, config and device secret;
+RustDesk stays (`apt remove rustdesk`). Archive the device in Rem0te too:
+re-installing later needs a new enrolment link (the server still holds the
+old secret's hash). Logs while it is installed: `journalctl -u rem0te-agent`.
 
 ---
 
 ## macOS devices (0.33)
 
-Run with `sudo` — which is how **Devices → Add device** shows the command — the macOS installer
-(`/api/v1/public/install/mac/<token>`) now installs the **standard macOS agent** alongside RustDesk. It is the
-Linux agent's twin: the code that handles the device secret, talks to the server and reads its response is the
-same POSIX `sh` (`apps/api/src/public/posix-agent.ts`), and only the measuring differs.
+Run with `sudo` (as **Devices → Add device** shows it), the macOS installer
+(`/api/v1/public/install/mac/<token>`) installs the **standard macOS agent** alongside RustDesk: the Linux agent's
+twin, sharing the POSIX `sh` that handles the device secret and talks to the server
+(`apps/api/src/public/posix-agent.ts`); only the measuring differs.
 
 | File | What it is |
 |---|---|
@@ -290,21 +270,19 @@ same POSIX `sh` (`apps/api/src/public/posix-agent.ts`), and only the measuring d
 | `/Library/Rem0te/rotation/` | From 0.201, only after a rotation: the rotated secret and one being confirmed, root-only; the installer folds it back into `agent.secret` |
 | `/var/log/rem0te-agent.log` | What it says, one line a run; rotated by `/etc/newsyslog.d/rem0te-agent.conf` (three 512 KB files) |
 
-Everything is under `/Library/Rem0te`, not `/usr/local`: on an Intel Mac with Homebrew, `/usr/local` belongs to an
-admin account, and a root daemon running a script from there could be replaced from that account. The agent fixes
-its `PATH` to the system directories for the same reason.
+Everything is under `/Library/Rem0te`, not `/usr/local`: on an Intel Mac with Homebrew `/usr/local` belongs to an
+admin account, which could replace a root daemon's script there. For the same reason the agent fixes its `PATH` to
+the system directories.
 
 **Without `sudo`** (the plain command on the Downloads page) the installer does what it did before 0.33: RustDesk and
 a one-time registration, no agent, and it says how to add one. The device shows as *RustDesk only*.
 
 **Upgrading a Mac enrolled before 0.33.** Re-run the installer with `sudo` from a new enrolment link. Older
-installers kept the device secret in the home directory of whoever ran them; the new one keeps that secret (the
-server holds its hash, so the device stays bound) **only if root wrote it** — owner root, mode 600, not a link —
-because a copy a user wrote is one that user knows. It then deletes every copy. A Mac whose old secret was written
-by a user gets a new one and is bound by the new link's claim.
+installers kept the device secret in the runner's home directory; the new one keeps that secret (so the device
+stays bound) **only if root wrote it** — owner root, mode 600, not a link — since a user's copy is known to that
+user, then deletes every copy. Otherwise the Mac gets a new secret, bound by the new link's claim.
 
-It authenticates exactly as the Windows and Linux agents do — the claim binds the secret, every heartbeat carries
-it, and there is no first-sight binding. On the device list and the workspace it is shown as **Standard (macOS)**.
+It authenticates as the Windows and Linux agents do (no first-sight binding), and is shown as **Standard (macOS)**.
 
 **What it reports.** Every heartbeat: host name (`hostname -s`), OS (`sw_vers`: *macOS 14.5*), uptime and last boot
 (`sysctl kern.boottime`, converted in `awk` because BSD and GNU `date` disagree), CPU busy share (`top -l 2`, the
@@ -318,10 +296,10 @@ and serial (`ioreg`, one registry class), and the model name and firmware versio
 SPHardwareDataType`, cut off after 15 seconds; `ioreg` still supplies model and serial if it is). The hardware UUID
 is not sent.
 
-**Pending updates: what macOS last found, never a check of our own.** macOS checks for updates by itself (daily, by
-default) and records the result in `/Library/Preferences/com.apple.SoftwareUpdate`. The agent reads that with
-`defaults read` — the list (`RecommendedUpdates`), when the check last succeeded, whether automatic checking is on —
-and never runs `softwareupdate`:
+**Pending updates: what macOS last found, never a check of our own.** macOS checks for updates itself (daily by
+default) and records the result in `/Library/Preferences/com.apple.SoftwareUpdate`, which the agent reads with
+`defaults read` — the list (`RecommendedUpdates`), when the check last succeeded, whether automatic checking is on.
+It never runs `softwareupdate`:
 
 - `softwareupdate -l` contacts Apple's catalog (or the MDM's), takes from seconds to minutes, can stall behind a busy
   `softwareupdated`, and macOS has no `timeout` command to bound it;
@@ -335,13 +313,12 @@ and never runs `softwareupdate`:
 | No successful check ever | **Failed: "Pending updates unknown"**, naming automatic checking if it is off |
 | A check older than 36 hours | **Failed, "unknown"**, with its age — an old list is never shown as current |
 
-36 hours is the Patches tab's own stale threshold, so nothing older is presented as fresh. **Restart pending is
-always unknown on a Mac**: macOS does not record it with the list. A failed scan is not re-asked for an hour, as on
-Linux.
+36 hours is the Patches tab's stale threshold. **Restart pending is always unknown on a Mac** (macOS does not record
+it with the list). A failed scan is not re-asked for an hour, as on Linux.
 
-**What it does not do.** Exactly what the Linux agent does not do: it reads command ids and three fixed names from
-the heartbeat response and nothing else, answers an event-log query with "Event logs are Windows-only", and ignores
-rotation, reinstall, client updates, monitor queries, diagnostics and actions. The console refuses rotation,
+**What it does not do.** As the Linux agent: it reads command ids and three fixed names from the heartbeat
+response and nothing else, answers an event-log query with "Event logs are Windows-only", and ignores rotation,
+reinstall, client updates, monitor queries, diagnostics and actions. The console refuses rotation,
 reinstall and event-log queries for a Mac (`MACOS_AGENT_READ_ONLY`), and a one-click client update skips it.
 Beyond Linux's list it never runs `launchctl`, `shutdown`, `pmset`, `systemsetup`, `defaults write` or anything that
 installs, and `fdesetup`, `spctl` and `csrutil` only in their status forms; a binary `Info.plist` is converted with `plutil -convert xml1 -o -`, to standard output, never in place.
@@ -358,9 +335,9 @@ Windows leaves its components out of Programs and Features; a symbolic link is s
 (a bundle does not name one). The 500 cap, the count and *not reported* work as on Linux.
 
 **How far this is proven: integration-tested only.** `apps/api/scripts/e2e-macos-agent.mjs` runs the real generated
-script against a real API and database — but on Linux, unprivileged, with every macOS command replaced by a stub
-that prints recorded macOS output, and run under dash, `bash --posix` (what `/bin/sh` is on a Mac) and zsh's sh
-emulation. It has not run on a Mac, under launchd or as root, and the installer's macOS steps have only been parsed.
+script against a real API and database, on Linux, unprivileged, every macOS command replaced by a stub printing
+recorded macOS output, under dash, `bash --posix` (what `/bin/sh` is on a Mac) and zsh's sh emulation. It has not
+run on a Mac, under launchd or as root, and the installer's macOS steps have only been parsed.
 See [capabilities.md](capabilities.md).
 
 ### Removing the macOS agent
@@ -378,35 +355,30 @@ sudo rm -f /Library/LaunchDaemons/com.rem0te.agent.plist /etc/newsyslog.d/rem0te
 sudo rmdir /Library/Rem0te
 ```
 
-This removes the daemon, the script, its config, its log and the device secret; RustDesk stays (delete
-`/Applications/RustDesk.app` to remove it). Archive the device in Rem0te as well: re-installing later needs a new
-enrolment link.
+This removes the daemon, script, config, log and device secret; RustDesk stays (delete `/Applications/RustDesk.app`
+to remove it). Archive the device in Rem0te too: re-installing later needs a new enrolment link.
 
 ---
 
 ## Event logs
 
 **Devices → *the machine* → Event logs** requests a page of one Windows event
-log. Pick the log, a time range, the levels, and how many of the most recent
-events you want; the request is queued and the table fills in when the machine
-answers.
-
-Five logs are readable, and only these five:
+log: pick the log, a time range, the levels, and how many of the most recent
+events; the table fills in when the machine answers. Only these five logs are
+readable:
 
 ```
 Application   System   Security   Setup   Windows PowerShell
 ```
 
-The allowlist is enforced in two places — the API rejects any other name before
-a row is written, and the agent checks again before it reads anything, because
-the agent is the process that actually holds the log open and it should not be
-talkable into opening one nobody authorised.
+The allowlist is enforced twice: the API rejects any other name before a row
+is written, and the agent, which holds the log open, checks again before it
+reads anything.
 
-Bounds, also enforced server-side: **200 events** maximum, **14 days**
-maximum, **2000 characters** per message. Those three numbers are what keep the
-API's 1 MB request body enough for a full page; raising one without the others
-turns a large query into a 413 that looks, from the device, exactly like the
-server going away.
+Bounds, also enforced server-side: **200 events**, **14 days**, **2000
+characters** per message. Together they keep a full page within the API's 1 MB
+request body; raising one alone turns a large query into a 413 that looks,
+from the device, like the server going away.
 
 From 0.321 a Security log page is redacted on the device and again on the
 server (the owner's decision of 2026-12-29): technicians now see redacted
@@ -425,18 +397,15 @@ A Business Owner holds it. A Business User gets it only if the owner turns it
 on, under **Users → *the person* → Permissions**. See
 [access-control.md](access-control.md).
 
-Every request is written to the audit log as `ENDPOINT_EVENT_LOG_REQUESTED`,
-with the log name, the window, the levels and the requesting user. The
-*results* are not audited — they are stored on the command row and rendered
-once — but the fact that somebody asked always is.
+Every request is audited as `ENDPOINT_EVENT_LOG_REQUESTED`, with the log name,
+the window, the levels and the requesting user. The *results* are not audited
+(they are stored on the command row), but the asking always is.
 
 ### "No events matched"
 
 The commonest outcome of a narrow query, and not an error. `Get-WinEvent`
-treats a filter that matches nothing as a failure rather than an empty result,
-so the agent distinguishes the two on the error id (`NoMatchingEventsFound`),
-not the message — that message is localised, and keying on its English text
-would make every non-English machine report an empty log as broken.
+treats a filter that matches nothing as a failure, so the agent tells the two
+apart by the error id (`NoMatchingEventsFound`), not the localised message.
 
 ### Searching across devices (0.265)
 
@@ -454,23 +423,20 @@ Nothing else is collected: see [event-log-search.md](event-log-search.md).
 agent.
 
 There is no type that runs arbitrary code, and adding one would undo the rest of
-this system. The agent runs as SYSTEM on every managed machine, the queue is a
-database table, and a compromise of the console would otherwise become
-arbitrary SYSTEM execution across the whole fleet in one `INSERT`. The blast
-radius of the current design is "an attacker learns what hardware a customer
-has", which is a different order of problem.
+this system: the agent runs as SYSTEM on every managed machine and the queue is
+a database table, so a console compromise would become arbitrary SYSTEM
+execution across the fleet in one `INSERT`. The blast radius of the current
+design is "an attacker learns what hardware a customer has".
 
-The same reasoning is why the device's own report is not trusted either.
-Every string that arrives from a heartbeat is length-clamped, every number is
-range-checked, every array is truncated, and every unrecognised field is
-dropped rather than stored — a machine that has been taken over must not be
-able to park megabytes in a shared database or hand the console markup to
-render. Reported timestamps are bounded to 1990–2100, because a machine with a
-dead CMOS battery reports 1980 and every "how old is this?" calculation
-downstream then reads as absurd.
+For the same reason the device's own report is not trusted. Every string from
+a heartbeat is length-clamped, every number range-checked, every array
+truncated, and every unrecognised field dropped — a machine that has been
+taken over must not park megabytes in a shared database or hand the console
+markup to render. Reported timestamps are bounded to 1990–2100 (a dead CMOS
+battery reports 1980).
 
 The one-click diagnostics (0.31, [diagnostics.md](diagnostics.md)) follow the same rule with a different
-queue: a request is one of nine catalog keys, the agent maps each to a fixed read-only function, and the
+queue: a request is one of the catalog's 27 keys, the agent maps each to a fixed read-only function, and the
 server, the agent and the database all refuse any other key.
 
 ---
@@ -483,11 +449,9 @@ server, the agent and the database all refuse any other key.
 | `EndpointCommand` | The queue. Status, params, result, and who asked. Expires after 30 minutes unclaimed. |
 | `DiagnosticRun` | One-click diagnostics (0.31): catalog key, status and the time of each step, who asked, the capped result. See [diagnostics.md](diagnostics.md). |
 
-Sizes in `EndpointInventory` are **megabytes**, not bytes. Prisma maps `BigInt`
-to a JavaScript `BigInt`, which `JSON.stringify` throws on outright, so a byte
-count in a column would take down whichever response carried it. Byte-precise
-per-disk figures live inside the JSON columns, where they are ordinary JSON
-numbers.
+Sizes in `EndpointInventory` are **megabytes**, not bytes (a Prisma `BigInt`
+makes `JSON.stringify` throw); byte-precise per-disk figures are ordinary
+numbers inside the JSON columns.
 
 ---
 
@@ -501,14 +465,12 @@ name) is reported; an adapter no longer reported is removed. The association
 key is the subnet when known, else the default gateway. From 0.313 the
 Windows agent reports each adapter's prefix length (`prefixLength`, from the
 contiguous subnet mask beside its first IPv4 address in `IPSubnet`; a mask
-that is not contiguous, zero or unreadable is left unknown), so Windows
-devices get a prefix and subnet once their agent is on 0.313. The Linux and
+that is not contiguous, zero or unreadable is left unknown). The Linux and
 macOS agents do not report one yet: their prefix and subnet stay empty
 (unknown) and the gateway is the association. A subnet is never guessed from
-the address. Devices
-inventoried before 0.286 get their facts from the stored inventory when the
-API starts. This is only what the device said about itself: rem0te does not
-scan or discover networks.
+the address. Devices inventoried before 0.286 get their facts from the stored
+inventory when the API starts. This is only what the device said about
+itself: rem0te does not scan or discover networks.
 
 ## Software and change history (0.29)
 
@@ -517,9 +479,8 @@ scan or discover networks.
 > with Install / Uninstall through the software catalog's signed, two-approver plans.
 
 From 0.29 the inventory includes **installed software**: what Windows lists under Programs and Features, from
-the 64- and 32-bit uninstall registry keys, skipping system components and updates, up to 500 entries. It is
-shown on the device's **Software** tab (0.31; before that, the Monitoring tab) with a filter, the age of the
-inventory it came from, and the latest software changes.
+the 64- and 32-bit uninstall registry keys, skipping system components and updates, up to 500 entries, on the
+device's **Software** tab (0.31) with a filter, the age of the inventory it came from, and the latest changes.
 
 Each inventory is also **compared with the one before**. Hardware, operating system, disks, network adapters,
 software and (0.240) printers that were added, removed or changed are recorded as a change history on the **Monitoring** tab — *software added:
@@ -545,9 +506,8 @@ the time the list was taken.
 **What is collected is configuration, never what was printed.** On Windows
 the agent asks `Win32_Printer` for those seven fields and nothing else; it
 never asks `Win32_PrintJob` or `Get-PrintJob`, so no document name, job name,
-owner or job count leaves the computer. A job name is whatever the person
-printed (a file name, an e-mail subject), which is personal data Rem0te has no
-use for. The server keeps only the seven fields from whatever an agent sends,
+owner or job count (personal data: a file name, an e-mail subject) leaves the
+computer. The server keeps only the seven fields from whatever an agent sends,
 and drops anything else, a job list included.
 
 | Platform | How | What is not known |
@@ -603,14 +563,12 @@ The **Devices** list shows a summary of the same stored data, one row per device
 | CPU / RAM / disk | `cpuLoadPercent`, `memoryFreeMb`/`memoryTotalMb`, `systemDiskFreeMb`/`systemDiskTotalMb`, sampled at `liveSampledAt` | 15 minutes — five missed three-minute heartbeats |
 | Pending patches, *restart* | the signed agent's patch scan (`patchPosture`) if there is one, otherwise the standard agent's update scan (`pendingUpdates`, `rebootRequired`) — the same precedence as the Patches tab | 36 hours — the Patches tab's threshold |
 
-Nothing on the list is fetched from the machine when the list loads: every value is what the last heartbeat or
-scan stored, shown with its age, and greyed once it is stale. *Not sampled* and *No scan* mean nothing has been
-reported, not zero.
+Nothing is fetched from the machine when the list loads: every value is what the last heartbeat or scan stored,
+with its age, greyed once stale. *Not sampled* and *No scan* mean nothing has been reported, not zero.
 
-Filtering, sorting and paging happen on the server (`GET /endpoints/list`), so a list of thousands is never sent
-to the browser. The first step selects the caller's visible devices with the same access rules as every other
-device query; the second derives alert counts, patch counts and percentages for exactly those ids, then filters,
-sorts and pages them. **Export CSV** (`GET /endpoints/list/export.csv`) returns the whole filtered view — up to
+Filtering, sorting and paging happen on the server (`GET /endpoints/list`): it selects the caller's visible devices
+with the same access rules as every other device query, then derives alert counts, patch counts and percentages
+for exactly those ids, and filters, sorts and pages them. **Export CSV** (`GET /endpoints/list/export.csv`) returns the whole filtered view — up to
 10,000 rows — and is written to the audit log (`ENDPOINT_LIST_EXPORTED`) before the file is sent. Device-reported
 text that a spreadsheet would read as a formula is prefixed with an apostrophe.
 

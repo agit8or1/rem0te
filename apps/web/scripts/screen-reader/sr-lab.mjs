@@ -456,7 +456,7 @@ async function stackCheck(fx) {
       };
       if (!sc.signedOut) {
         await page.goto(`${WEB}/login`, { waitUntil: 'domcontentloaded' });
-        await page.locator('#email').fill(fx.email);
+        await page.locator('#username').fill(fx.email);
         await page.locator('#password').fill(fx.password);
         await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 }), page.locator('button[type="submit"]').click()]);
       }

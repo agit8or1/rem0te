@@ -55,7 +55,7 @@ async function signIn(page) {
   // the 60-second waitForURL timeout in runs 49162857674, 49158011639 and
   // 49148310873.
   await page.waitForFunction(() => document.documentElement.dataset.hydrated === '1', null, { timeout: 60_000 });
-  await page.locator('#email').fill(FX.email);
+  await page.locator('#username').fill(FX.email);
   await page.locator('#password').fill(FX.password);
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 }), page.locator('button[type="submit"]').click()]);
 }

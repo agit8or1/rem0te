@@ -1,33 +1,32 @@
 # RMM expansion audit (0.73.2)
 
-This page audits the owner's *Full RMM Functionality Expansion* directive (2026-11-20) against what Rem0te
-does at **0.73.0** (main `3554921`), then puts the work in order. It is a planning record: it adds no
-feature, and nothing on it is a promise that something works. Each claim below was checked against source,
-migrations, tests and feature flags, not against older planning pages. Where those pages disagreed, this page
-follows the code and lists the correction at the end.
+This page audits the owner's *Full RMM Functionality Expansion* directive (2026-11-20) against Rem0te
+**0.73.0** (main `3554921`), then puts the work in order. A planning record: it adds no feature and promises
+nothing works. Each claim was checked against source, migrations, tests and feature flags, not older planning
+pages; where those disagreed, this page follows the code and lists the correction at the end.
 
-Two pull requests are in flight as this is written. They are shown as **In progress** under
-[Related work](#related-work-remote-access-and-the-portal-host), and nothing here touches their files:
+Two pull requests in flight as this is written are **In progress** under
+[Related work](#related-work-remote-access-and-the-portal-host); nothing here touches their files:
 
-- **#183, 0.73.1**: wire fixtures for the standard Windows, Linux and macOS agents. Heartbeat and command-result
-  bodies per released version are replayed against the new API ([compatibility.md](compatibility.md), *What is
+- **#183, 0.73.1**: wire fixtures for the standard Windows, Linux and macOS agents: heartbeat and command-result
+  bodies per released version replayed against the new API ([compatibility.md](compatibility.md), *What is
   not covered yet*).
 - **#185, 0.74.0 *Bastion***: *Admin → Security* rewritten as a posture page for the **portal host** (SSH, ufw,
-  ports, OS updates, fail2ban, TLS and headers, MFA coverage, API keys, audit chain, off switches), where an
-  unreadable check is Unknown, never OK. It is not endpoint security posture: the directive's Security group
-  for computers is still Missing below.
+  ports, OS updates, fail2ban, TLS and headers, MFA coverage, API keys, audit chain, off switches); an
+  unreadable check is Unknown, never OK. Not device security posture: the directive's Security group is still
+  Missing below.
 
 **0.73.0 *Warden*** (#184, merged) finished Managed Secure Access step 5: Connect through grants, revocation,
-session evidence, and cutover runs for a group or a business. All of it is behind `MSA_GRANTS`, which is off
+session evidence, and cutover runs for a group or a business, all behind `MSA_GRANTS`, which is off
 ([managed-secure-access.md](managed-secure-access.md)).
 
 > **Continued in 0.76.1:** [session-maintenance-mdm-backup-audit.md](session-maintenance-mdm-backup-audit.md)
-> audits the owner's four-phase directive of 2026-11-21: session controls, background terminal and maintenance,
-> MDM, and backup with verified recovery. It numbers owner decisions **8–20** after the seven here (see
-> [Directive of 2026-11-21](#directive-of-2026-11-21-cross-references)). It found that a Managed Secure Access
-> control grant does not enforce its permissions (finding F1, behind `MSA_GRANTS`, off). The owner has decided
-> that a background terminal and background file transfer ship (0.77.0 *Conduit*, 0.78.0 *Courier*, in
-> progress), which settles conflict 6 below.
+> audits the owner's four-phase directive of 2026-11-21 (session controls, background terminal and maintenance,
+> MDM, backup with verified recovery), numbering owner decisions **8–20** after the seven here
+> ([Directive of 2026-11-21](#directive-of-2026-11-21-cross-references)). It found that a Managed Secure Access
+> control grant does not enforce its permissions (finding F1, behind `MSA_GRANTS`, off). The owner decided that
+> a background terminal and background file transfer ship (0.77.0 *Conduit*, 0.78.0 *Courier*, in progress),
+> settling conflict 6 below.
 
 ## How to read the matrix
 
@@ -45,11 +44,10 @@ session evidence, and cutover runs for a group or a business. All of it is behin
 
 **Lab** > **Fleet** > **Runner** > **Sim** > **pwsh** > **API** > **Unit** > None.
 
-Only **Lab** and **Fleet** count as *tested on real hardware*. Lab here always means GitHub's `windows-latest`
-runner, which is **Windows Server 2025**, signed in as an elevated administrator unless the row says SYSTEM. It is
-never a Windows 10/11 desktop ([lab-testing.md](lab-testing.md#what-it-cannot-prove)). Fleet means the four
-production Windows computers ([readiness.md](readiness.md#the-production-fleet)), seen working, not tested under
-control.
+Only **Lab** and **Fleet** count as *tested on real hardware*. Lab is GitHub's `windows-latest` runner,
+**Windows Server 2025**, as an elevated administrator unless the row says SYSTEM; never a Windows 10/11 desktop
+([lab-testing.md](lab-testing.md#what-it-cannot-prove)). Fleet is the four production Windows computers
+([readiness.md](readiness.md#the-production-fleet)), seen working, not tested under control.
 
 ## Summary
 
@@ -63,30 +61,30 @@ control.
 | **Rows** | 76 | 54 | 6 | 136 |
 
 Many P0 rows are single checks from the built-in library list. Most *Existing* P0 rows exist **outside** a
-script library (as a diagnostic, a monitor or a signed action), which is why the library itself is Missing.
+script library (a diagnostic, a monitor or a signed action), which is why the library itself is Missing.
 
-No directive row is *In progress*: neither in-flight pull request delivers a directive item. The two are
-listed under *Related work*, with Managed Secure Access, which this audit does not count in the totals above.
+No directive row is *In progress*: neither in-flight pull request delivers a directive item. Both are under
+*Related work*, with Managed Secure Access, not counted above.
 
 **P0 in one line each**
 
 - **Remote scripting UI**: Partial. Runs, scheduling, typed arguments and per-computer results exist on the
-  signed path. Missing: targets bigger than 25 named computers, concurrency and rate limits, searchable
-  history, cancelling a running script, and notifications outside the console.
-- **PowerShell 5.1 / 7**: Partial. Only System32 Windows PowerShell 5.1, only as SYSTEM, with a fixed list of
-  timeouts. Interpreter reporting and selection, and run-as, are decided (2026-11-16) but not built.
+  signed path. Missing: targets over 25 named computers, concurrency and rate limits, searchable history,
+  cancelling a running script, notifications outside the console.
+- **PowerShell 5.1 / 7**: Partial. Only System32 Windows PowerShell 5.1, only as SYSTEM, a fixed list of
+  timeouts. Interpreter reporting and selection, and run-as, are decided (2026-11-16), not built.
 - **Remote PowerShell read-only palette**: Partial. The closed, read-only diagnostics catalog (12 checks, Fleet
-  evidence) exists. There is no palette and no parameterised command. No interactive terminal, by design.
+  evidence) exists; no palette, no parameterised command, no interactive terminal (by design).
   *Update, 0.76.0:* thirteen more read-only checks in Security, Networking and Maintenance groups, typed
   parameters for a DNS lookup and a TCP port test, per-finding states — **Lab (Windows Server) only**; no desktop
   or fleet evidence yet.
-- **Built-in reviewed library**: Missing as a library. About half the listed checks exist elsewhere as
-  diagnostics, tray self-help, signed actions or monitors. The security posture reads and SFC/DISM, gpupdate,
-  time sync and activation are missing.
-- **Device Tools / Quick Actions**: Partial. Six of the eight groups exist as device tabs. Security is missing
+- **Built-in reviewed library**: Missing as a library. About half the listed checks exist elsewhere (diagnostics,
+  tray self-help, signed actions, monitors). Security posture reads, SFC/DISM, gpupdate, time sync and
+  activation are missing.
+- **Device Tools / Quick Actions**: Partial. Six of the eight groups exist as device tabs; Security is missing
   and Scripts is not on the device page. Only the Actions tab shows *needs a newer agent*.
-- **Alert-based automation**: Missing. The pieces exist: monitor cooldowns, hysteresis, maintenance windows,
-  escalation, PSA auto-tickets, and signer-approved automation policies. Nothing connects an alert to an action
+- **Alert-based automation**: Missing. The pieces exist (monitor cooldowns, hysteresis, maintenance windows,
+  escalation, PSA auto-tickets, signer-approved automation policies), but nothing connects an alert to an action
   (`apps/api/src/monitoring` imports no `ActionsService`).
 
 ## Matrix: P0
@@ -275,9 +273,9 @@ listed under *Related work*, with Managed Secure Access, which this audit does n
 
 ### ClientSt0r contract
 
-Everything here is held back by one fact: **Rem0te does not interoperate with the real ClientSt0r**. ClientSt0r
-signs with HMAC and the contract uses Ed25519 ([readiness.md](readiness.md#capability-matrix)). The strongest
-evidence possible is API, against the reference peer.
+All held back by one fact: **Rem0te does not interoperate with the real ClientSt0r**, which signs with HMAC
+where the contract uses Ed25519 ([readiness.md](readiness.md#capability-matrix)). The strongest evidence possible
+is API, against the reference peer.
 
 | Item | Status | Evidence | Where | Gap |
 |---|---|---|---|---|
@@ -302,7 +300,7 @@ evidence possible is API, against the reference peer.
 
 ## Related work: remote access and the portal host
 
-These rows are not directive items and are not in the counts. They matter to it in three ways:
+Not directive items, not in the counts, but they matter to it:
 
 - Grants are the pattern the file manager (Design B) and any interactive tool would follow.
 - *Session evidence* is what an audited remote PowerShell would need.
@@ -322,37 +320,37 @@ These rows are not directive items and are not in the counts. They matter to it 
 
 ## Conflicts with existing invariants
 
-Each of these is where the directive's wording assumes something an invariant forbids. *Owner decision* means
-an invariant would have to be reversed, as §41, §62, §67, §75 and §76 were. *Design* means it can be built
-without relaxing anything.
+Where the directive's wording assumes something an invariant forbids. *Owner decision* means an invariant would
+have to be reversed, as §41, §62, §67, §75 and §76 were; *Design* means it can be built without relaxing
+anything.
 
 **Decided (owner, 2026-11-21): accept the recommendations.** The 0.76.1 audit numbers the seven owner decisions
-here as decisions 1–7 ([its table](session-maintenance-mdm-backup-audit.md#owner-decisions)): 1 is conflict 1,
+as decisions 1–7 ([its table](session-maintenance-mdm-backup-audit.md#owner-decisions)): 1 is conflict 1,
 2 is conflict 3, 3 is conflict 4, 4 is conflict 6, 5 is conflict 8, 6 is conflict 9 and 7 is conflict 13. The
 owner chose **1a, 2a, 3 console-only for now, 5a read-only, 6b a pinned URL and hash with no upload, and 7b wait
-for the signed macOS agent**; 4 had been decided earlier the same day. Each row below says what that means.
+for the signed macOS agent**; 4 had been decided earlier the same day. Each row says what that means.
 
 | # | Directive assumes | Invariant | Resolution |
 |---|---|---|---|
-| 1 | **One-click** built-in scripts | §39: library review, then two passkey approvals on the signer's allowlist, then two approvers per run, none of them a contributor | **Design** for read-only checks: put them in the diagnostics catalog. It is closed, portal-side and already used on the fleet, so no signer is involved. **Design** for the rest: ship them as reviewed global versions that still go through the allowlist. Under §58 direct mode that is one fresh sign-in, so it is already one click for a single operator. A lighter approval tier for "read-only scripts" would be **owner decision**, and it is hard to prove a script is read-only. **Decided (owner, 2026-11-21): (a)**, no lighter tier: read-only checks go in the diagnostics catalog, the rest through the allowlist (decision 1) |
+| 1 | **One-click** built-in scripts | §39: library review, then two passkey approvals on the signer's allowlist, then two approvers per run, none of them a contributor | **Design** for read-only checks: the diagnostics catalog (closed, portal-side, already used on the fleet; no signer). **Design** for the rest: reviewed global versions that still go through the allowlist; under §58 direct mode that is one fresh sign-in, already one click for a single operator. A lighter tier for "read-only scripts" would be **owner decision**, and a script is hard to prove read-only. **Decided: (a)**, no lighter tier (decision 1) |
 | 2 | Bulk scripts on groups, sites or businesses | §39: ≤ 25 named computers of one business per plan. §71: the signer cannot see a group and holds it only to a business and cap. §35: bulk ≤ 200 | **Design**: resolve the target when the request is made, fan out into ≤ 25-computer plans, and approve once with a one-off automation document (a new closed `once` recurrence). Signer change, agent unchanged |
-| 3 | Cancel a running script | Agents run only what the signer signs. The portal has no channel to a running job | **Design**: an agent-side stop for an `executing` job. **Owner decision** on who may stop one: (a) portal-authenticated (a compromised portal can only stop things) or (b) signed like the pause (§16). **Decided (owner, 2026-11-21): (a)** (decision 2) |
-| 4 | ClientSt0r requests predefined actions "under the same approvals" | §32, §39, §40, §59, §61: ten actions are `integration: false`. §58: `DIRECT_MODE_PORTAL_ONLY` | **Owner decision** per action, and an invariant change (§14's count of ten). Blocked anyway until ClientSt0r interoperates. **Decided (owner, 2026-11-21): console only for now**: all ten stay `integration: false`, §14 unchanged (decision 3) |
+| 3 | Cancel a running script | Agents run only what the signer signs. The portal has no channel to a running job | **Design**: an agent-side stop for an `executing` job. **Owner decision** on who may stop one: (a) portal-authenticated (a compromised portal can only stop things) or (b) signed like the pause (§16). **Decided: (a)** (decision 2) |
+| 4 | ClientSt0r requests predefined actions "under the same approvals" | §32, §39, §40, §59, §61: ten actions are `integration: false`. §58: `DIRECT_MODE_PORTAL_ONLY` | **Owner decision** per action, and an invariant change (§14's count of ten); blocked anyway until ClientSt0r interoperates. **Decided: console only for now**: all ten stay `integration: false`, §14 unchanged (decision 3) |
 | 5 | Linux/macOS execution | §24 / §32: POSIX agents act on nothing | **Already decided** (Design A, 2026-11-16): a ported signed Go agent with its own section. The shell agents stay read-only |
-| 6 | Remote PowerShell terminal | §39: one constant command line, never built from a plan; everything signed | **Owner decision**, after the separate threat model the directive itself asks for. **Decided (owner, 2026-11-21)**: it ships as a background terminal (cmd and PowerShell), 0.77.0 *Conduit* (decision 4; 0.76.1 audit decision 14) |
+| 6 | Remote PowerShell terminal | §39: one constant command line, never built from a plan; everything signed | **Owner decision**, after the separate threat model the directive asks for. **Decided**: a background terminal (cmd and PowerShell), 0.77.0 *Conduit* (decision 4; 0.76.1 audit decision 14) |
 | 7 | Alert-triggered actions run unattended | §17: monitoring never sets or lifts containment. §50: only snapshot keys may run with no requester. AI never authorizes (§41) | **Design**: a signer-approved remediation policy (a new document type, modelled on §71) under which the signer signs each plan. Automatic *investigation* through diagnostics needs a narrow §50 amendment: requester-less runs of named read-only keys, triggered by an alert |
-| 8 | Service recovery settings | §61: nothing carries a binary path, account, password, **recovery action** or dependency; the one config write is the start type | **Owner decision** (reverses part of §61). Reading recovery settings is fine. **Decided (owner, 2026-11-21): (a) read-only**: recovery settings may be read and shown, never written; §61 unchanged (decision 5) |
-| 9 | MSI / EXE catalog, other sources | §40: no upload route, `--source winget` only, one exec site | **Owner decision** (reverses §40's no-upload rule). A pinned-URL-and-hash source with no upload is a smaller step that could be argued as design. **Decided (owner, 2026-11-21): (b)**, a pinned URL and SHA-256 with no upload route; §40's no-upload rule stands (decision 6) |
+| 8 | Service recovery settings | §61: nothing carries a binary path, account, password, **recovery action** or dependency; the one config write is the start type | **Owner decision** (reverses part of §61); reading is fine. **Decided: (a) read-only**: read and shown, never written; §61 unchanged (decision 5) |
+| 9 | MSI / EXE catalog, other sources | §40: no upload route, `--source winget` only, one exec site | **Owner decision** (reverses §40's no-upload rule); a pinned-URL-and-hash source with no upload is a smaller step arguable as design. **Decided: (b)**, a pinned URL and SHA-256, no upload route; §40's no-upload rule stands (decision 6) |
 | 10 | Run as an unprivileged account | §39: SYSTEM, constant command line | **Already decided** (2026-11-16): each version declares `root` or `unprivileged`, covered by the allowlist approvals. Needs `@2` and a review of how the account is made and its password kept |
 | 11 | "Policy-bounded" timeouts | §39: the timeout list is the same on portal, signer and agent | **Design**: a longer closed list in `@2`, bounded by the signer's policy |
 | 12 | Interpreter selection | §39: constant command line | **Design**: one constant command line per interpreter in `@2`, the interpreter named in the signed definition |
-| 13 | Battery and health on macOS | §32 bans `pmset` and `defaults write` | **Owner decision**: (a) widen §32's read list, or (b) wait for the ported agent (A4). **Decided (owner, 2026-11-21): (b)**, wait for the signed macOS agent; §32 unchanged (decision 7) |
+| 13 | Battery and health on macOS | §32 bans `pmset` and `defaults write` | **Owner decision**: (a) widen §32's read list, or (b) wait for the ported agent (A4). **Decided: (b)**; §32 unchanged (decision 7) |
 
 ## Roadmap
 
-Release numbers follow the in-flight 0.73.1 and 0.74.0, so each P0 step is a **minor** release (new surface). None
-is deployed without the owner's explicit approval. Each has its own invariant section, unit and behavioural
-tests, and docs. Each says *not run on real hardware* until it has been.
+Release numbers follow the in-flight 0.73.1 and 0.74.0; each P0 step is a **minor** release (new surface), none
+deployed without the owner's explicit approval, each with its own invariant section, unit and behavioural tests
+and docs, and each saying *not run on real hardware* until it has been.
 
 ### P0, in order
 
@@ -370,9 +368,9 @@ tests, and docs. Each says *not run on real hardware* until it has been.
 ### P1, after P0 (order within P1 is the owner's)
 
 1. **Health telemetry, Windows**: security posture (from the #3 reads), SMART / NVMe wear, battery, unexpected
-   shutdowns and bug checks, expiring certificates. One state model with evidence times:
-   Healthy, Warning, Critical, Unknown, Stale, Unsupported. Monitor kinds over them. New agent build. Needs a
-   Windows 10/11 desktop and a laptop.
+   shutdowns and bug checks, expiring certificates; one state model with evidence times (Healthy, Warning,
+   Critical, Unknown, Stale, Unsupported), monitor kinds over them. New agent build; needs a Windows 10/11
+   desktop and a laptop.
 2. **Trends**: time to full from metric history, wear and definition age. Server-side only.
 3. **Network quality**: gateway, DNS, latency and loss to configured targets. Agent build.
 4. **Third-party patching, next steps**:
@@ -382,14 +380,14 @@ tests, and docs. Each says *not run on real hardware* until it has been.
    - CVE correlation (a new external feed through `safe-https`);
    - non-winget sources only after conflict 9 is decided.
 5. **Endpoint admin writes**: a `windows.shutdown` action, a Wake-on-LAN relay through a peer agent on the same
-   LAN, then scheduled-task and startup-app changes. Each is a new catalog action and review. Service recovery
+   LAN, then scheduled-task and startup-app changes, each a new catalog action and review. Service recovery
    waits on conflict 8.
 6. **Operations**: retry on a task (a new request with the same parameters, approved again), a bulk preview
    everywhere, an assigned technician queue, customer preferences, per-site notification policy, quiet hours,
    daily digest.
-7. **Backup monitoring**: service and event templates for common backup agents first, then a provider adapter
+7. **Backup monitoring**: service and event templates for common backup agents, then a provider adapter
    interface on the `PsaDriver` pattern.
-8. **ClientSt0r**: blocked on HMAC vs Ed25519 and on contract revisions 3 and 5. Proposable actions only after
+8. **ClientSt0r**: blocked on HMAC vs Ed25519 and contract revisions 3 and 5; proposable actions only after
    conflict 4.
 
 ### P2
@@ -401,13 +399,12 @@ The A and B series as already decided ([implementation-status.md](implementation
 - **A5**: POSIX auto-update.
 - **B1–B4**: the file manager.
 
-Each needs the `ubuntu-latest` / `macos-latest` install-as-root jobs ([readiness.md](readiness.md) roadmap 1c)
-first.
+Each first needs the `ubuntu-latest` / `macos-latest` install-as-root jobs ([readiness.md](readiness.md) roadmap 1c).
 
 ## Needs real-device validation
 
-Built and Sim-only (or Lab-on-Server-only) today. None of these may be described as working on a real computer
-until it has Lab or Fleet evidence.
+Built and Sim-only (or Lab-on-Server-only). None may be described as working on a real device until it has Lab
+or Fleet evidence.
 
 | Feature | Strongest today | What is missing |
 |---|---|---|
@@ -429,9 +426,8 @@ until it has Lab or Fleet evidence.
 
 ## Directive of 2026-11-21: cross-references
 
-The four-phase directive overlaps this matrix in these rows. The detail is in
-[session-maintenance-mdm-backup-audit.md](session-maintenance-mdm-backup-audit.md); this table keeps one place to
-look.
+Where the four-phase directive overlaps this matrix; detail in
+[session-maintenance-mdm-backup-audit.md](session-maintenance-mdm-backup-audit.md).
 
 | Directive item (2026-11-21) | Rows here | State there |
 |---|---|---|
@@ -448,20 +444,14 @@ look.
 
 Corrected in this release:
 
-- **[capabilities.md](capabilities.md)**:
-  - The *tested* table said "No" real Windows for the following, which have Lab or Fleet evidence:
-    - signed patch scan and install;
-    - monitoring collection;
-    - service control and End process;
-    - program removal;
-    - console migration;
-    - chat;
-    - the tray.
-  - Its closing line, that the Real Windows column "stays No" until a lab, was wrong once the 0.68.3 lab ran.
-- **[rmm-gap-analysis.md](rmm-gap-analysis.md)** (a 0.30 record). Marked superseded, and these clearly wrong
+- **[capabilities.md](capabilities.md)**: the *tested* table said "No" real Windows for signed patch scan and
+  install, monitoring collection, service control and End process, program removal, console migration, chat and
+  the tray, which have Lab or Fleet evidence; and its closing line, that the Real Windows column "stays No" until a
+  lab, was wrong once the 0.68.3 lab ran.
+- **[rmm-gap-analysis.md](rmm-gap-analysis.md)** (a 0.30 record): marked superseded, and these wrong
   present-tense lines corrected:
-  - "the approval signer is not installed in production" and "nothing can be executed in production". The fleet
-    ran a direct-mode update install and a program removal.
+  - "the approval signer is not installed in production" and "nothing can be executed in production" (the
+    fleet ran a direct-mode update install and a program removal).
   - "catalog of exactly two" actions (there are twelve).
   - "no one-click diagnostics" (since 0.31).
   - "rem0te holds no model-provider key" (reversed in 0.48, §41).
@@ -470,11 +460,9 @@ Corrected in this release:
 
 Found and left for their owners (outside this page's brief):
 
-- **[readiness.md](readiness.md)**:
-  - Says Lab evidence is "Nothing has this level yet". Lab results exist since 0.68.3, and its own MSA row cites
-    one.
-  - Audited at 0.68.0.
+- **[readiness.md](readiness.md)** (audited at 0.68.0) says Lab evidence is "Nothing has this level yet"; Lab
+  results exist since 0.68.3, and its own MSA row cites one.
 - **[script-library.md](script-library.md)** and **[automation.md](automation.md)** say scripts have "not run on
-  a lab machine" and "none of it has run on real Windows". The 0.68.3 lab runs `windows.script.run` under
+  a lab machine" and "none of it has run on real Windows"; the 0.68.3 lab runs `windows.script.run` under
   Windows PowerShell 5.1, as administrator, not SYSTEM.
 - **[compatibility.md](compatibility.md)** says the lab jobs are "when merged". They are merged.

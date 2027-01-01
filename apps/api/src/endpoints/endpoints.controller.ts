@@ -8,7 +8,7 @@ import type { Request, Response } from 'express';
 import { EndpointsService } from './endpoints.service';
 import { TrmmResolverService } from './trmm-resolver.service';
 import { RustdeskService } from '../common/rustdesk.service';
-import { CreateEndpointDto, UpdateEndpointDto, AddTagDto, AddAliasDto, RedeemGrantDto, GrantAccessDto } from './dto/create-endpoint.dto';
+import { CreateEndpointDto, UpdateEndpointDto, AddTagDto, AddAliasDto, RedeemGrantDto, GrantAccessDto, SetAccessModeDto, SetPasswordDto, TrmmLinkDto } from './dto/create-endpoint.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
 import { RequireCapability } from '../common/decorators/require-capability.decorator';
@@ -27,6 +27,8 @@ import { IntegrationLaunchService } from '../integration/launch.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
+import { EndpointStatus } from '@prisma/client';
+import { queryEnum, queryLimit, queryPage, queryText } from '../common/query-params';
 
 /**
  * Computers.
@@ -260,7 +262,7 @@ export class EndpointsController {
   async setAccessMode(
     @Actor() actor: ActorContext,
     @Param('id') id: string,
-    @Body() body: { accessMode: 'ASSIGNED_USERS' | 'COMPANY_WIDE' },
+    @Body() body: SetAccessModeDto,
   ) {
     return { success: true, data: await this.svc.setAccessMode(actor, id, body.accessMode) };
   }
@@ -328,9 +330,9 @@ export class EndpointsController {
   async setPassword(
     @Actor() actor: ActorContext,
     @Param('id') id: string,
-    @Body('password') password: string | null,
+    @Body() body: SetPasswordDto,
   ) {
-    await this.svc.setPassword(actor, id, password ?? null);
+    await this.svc.setPassword(actor, id, body.password ?? null);
     return { success: true };
   }
 
@@ -350,10 +352,11 @@ export class EndpointsController {
   @RateLimit(60)
   async trmmResolve(@Actor() actor: ActorContext, @Query() q: Record<string, string>) {
     return { success: true, data: await this.trmm.resolve(actor, {
-      hostname: q.host ?? q.hostname,
-      clientName: q.client ?? q.clientName,
-      siteName: q.site ?? q.siteName,
-      agentId: q.agent ?? q.agentId,
+      // 0.325.3 (§350): each one value of bounded text; a repeated key used to reach .trim() as an array.
+      hostname: queryText(q.host ?? q.hostname, 255, 'host'),
+      clientName: queryText(q.client ?? q.clientName, 255, 'client'),
+      siteName: queryText(q.site ?? q.siteName, 255, 'site'),
+      agentId: queryText(q.agent ?? q.agentId, 128, 'agent'),
     }) };
   }
 
@@ -365,11 +368,8 @@ export class EndpointsController {
   @HttpCode(HttpStatus.OK)
   async trmmLink(
     @Actor() actor: ActorContext,
-    @Body() body: { endpointId?: string; agentId?: string },
+    @Body() body: TrmmLinkDto,
   ) {
-    if (!body.endpointId || !body.agentId) {
-      throw new BadRequestException('endpointId and agentId are required');
-    }
     return { success: true, data: await this.trmm.remember(actor, body.endpointId, body.agentId) };
   }
 
@@ -475,10 +475,11 @@ export class EndpointsController {
       // `businessId` is the current name; `customerId` still accepted so an
       // in-flight client does not break mid-upgrade.
       businessId: q.businessId ?? q.customerId,
-      status: q.status,
+      // 0.325.3 (§350): strict paging and status; a malformed value is a 400, not a 500.
+      status: queryEnum(q.status, Object.values(EndpointStatus), 'status'),
       tag: q.tag, platform: q.platform,
-      page: q.page ? parseInt(q.page) : 1,
-      limit: q.limit ? parseInt(q.limit) : 50,
+      page: queryPage(q.page),
+      limit: queryLimit(q.limit, 50, 200),
     }) };
   }
 

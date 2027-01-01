@@ -1,0 +1,11 @@
+{
+  "$comment": "SYNTHETIC: a push to main of a synthetic repository (0.324, \u00a7345). Not a real run.",
+  "repo": "example-owner/synthetic-product",
+  "commit": "2222222222222222222222222222222222222222",
+  "base": "3333333333333333333333333333333333333333",
+  "ref": "refs/heads/main",
+  "event": "push",
+  "workflowRef": "example-owner/synthetic-product/.github/workflows/ci.yml@refs/heads/main",
+  "runId": "1000000001",
+  "runAttempt": "1"
+}

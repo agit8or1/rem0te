@@ -1,0 +1,583 @@
+{
+  "schema": 1,
+  "generatedBy": "scripts/security-file-inventory.mjs",
+  "rules": "security/file-inventory-rules.json",
+  "profiles": "security/stack-profiles.json",
+  "note": "Counts of tracked files by category, and how many a stack profile checks. Paths are not listed; pathsSha256 is the SHA-256 of the category's sorted path list, joined by newlines. Repository-wide scanners (Gitleaks, Trivy, Semgrep less .semgrepignore) read files beyond these counts and are not counted as a profile.",
+  "totals": {
+    "files": 4064,
+    "classified": 4064,
+    "unclassified": 0,
+    "checkedByAStackProfile": 2647,
+    "notCheckedByAStackProfile": 1417
+  },
+  "byKind": {
+    "vendored": {
+      "files": 91,
+      "checked": 20
+    },
+    "generated": {
+      "files": 70,
+      "checked": 6
+    },
+    "migrations": {
+      "files": 233,
+      "checked": 233
+    },
+    "workflows": {
+      "files": 15,
+      "checked": 15
+    },
+    "tests": {
+      "files": 1444,
+      "checked": 680
+    },
+    "binary": {
+      "files": 223,
+      "checked": 0
+    },
+    "installers": {
+      "files": 3,
+      "checked": 3
+    },
+    "infrastructure": {
+      "files": 38,
+      "checked": 23
+    },
+    "config": {
+      "files": 50,
+      "checked": 10
+    },
+    "docs": {
+      "files": 237,
+      "checked": 0
+    },
+    "first-party": {
+      "files": 1660,
+      "checked": 1657
+    }
+  },
+  "byProfile": {
+    "typescript": 2036,
+    "go": 316,
+    "rust": 7,
+    "powershell": 6,
+    "posix-sh": 24,
+    "python": 7,
+    "sql": 235,
+    "workflows": 16
+  },
+  "pathsSha256": "c11bfdcfbed9f3e165b2b84cf5ae8ab3dfe79dcc1b647f68496d84a381eecab0",
+  "categories": [
+    {
+      "id": "vendored-connect-sdk",
+      "kind": "vendored",
+      "component": "api",
+      "description": "The Agit8or Connect SDK kit, upstream's bytes",
+      "generator": null,
+      "source": "agit8or1/agit8or-connect, recorded in apps/api/src/connect/vendor/VENDOR.json and .github/connect-sdk-lock.json",
+      "files": 91,
+      "checked": 20,
+      "unchecked": 71,
+      "profiles": {
+        "typescript": 20
+      },
+      "uncheckedReason": "Upstream's files, never edited here (VENDOR.json pins them); the non-code files are read by Gitleaks, Trivy and Semgrep only.",
+      "pathsSha256": "f47bf8a3f528cce33745653cbb2e17755c48f57e1fc2951197febbe3a21505b7"
+    },
+    {
+      "id": "generated-roadmap",
+      "kind": "generated",
+      "component": null,
+      "description": "Development status views of docs/roadmap.json",
+      "generator": "scripts/dev-status.mjs",
+      "source": null,
+      "files": 4,
+      "checked": 1,
+      "unchecked": 3,
+      "profiles": {
+        "typescript": 1
+      },
+      "uncheckedReason": "Generated views; dev-status.mjs --check (CI) proves they are what the roadmap gives.",
+      "pathsSha256": "d24263337c3089c41febf7d016ff6c3854aeb9033eafd26714e85f1f5b12a9a9"
+    },
+    {
+      "id": "generated-docs-bundle",
+      "kind": "generated",
+      "component": null,
+      "description": "The in-app documentation bundle",
+      "generator": "apps/web/scripts/gen-docs-bundle.mjs",
+      "source": null,
+      "files": 1,
+      "checked": 1,
+      "unchecked": 0,
+      "profiles": {
+        "typescript": 1
+      },
+      "uncheckedReason": null,
+      "pathsSha256": "78b1396c5165864c95f72bc2b9e8b64558f4c5463f71c28a1170054d33677bac"
+    },
+    {
+      "id": "generated-api-reference",
+      "kind": "generated",
+      "component": null,
+      "description": "API reference and route inventory",
+      "generator": "scripts/gen-api-reference.mjs, scripts/gen-route-inventory.mjs, scripts/gen-public-openapi.mjs",
+      "source": null,
+      "files": 3,
+      "checked": 0,
+      "unchecked": 3,
+      "profiles": {},
+      "uncheckedReason": "Generated from the running route table; each generator's --check runs in CI.",
+      "pathsSha256": "4ca9208ffb9ce79779d80de376aae895a15830057b8a376ff7f4c4abf808ecef"
+    },
+    {
+      "id": "generated-contract-schemas",
+      "kind": "generated",
+      "component": null,
+      "description": "Integration contract JSON Schemas from the runtime zod schemas",
+      "generator": "scripts/gen-integration-contracts.mjs, apps/api/scripts/gen-st0r-schema.mjs",
+      "source": null,
+      "files": 32,
+      "checked": 0,
+      "unchecked": 32,
+      "profiles": {},
+      "uncheckedReason": "Generated; the generators' --check modes run in CI.",
+      "pathsSha256": "ccb13b3173161802747356c1168893cd7fac0fffba7bd3f9c64d0bdacda31529"
+    },
+    {
+      "id": "generated-trust",
+      "kind": "generated",
+      "component": null,
+      "description": "The trust contract and its two public views",
+      "generator": "scripts/gen-trust.mjs",
+      "source": null,
+      "files": 3,
+      "checked": 0,
+      "unchecked": 3,
+      "profiles": {},
+      "uncheckedReason": "Generated and validated by gen-trust.mjs --check (CI).",
+      "pathsSha256": "3ca9ea91cca8173a274b2c64ce336e6515b91845298bcc2074b551281cd61ade"
+    },
+    {
+      "id": "generated-security-matrix",
+      "kind": "generated",
+      "component": null,
+      "description": "Stack profile and control matrix views and exports",
+      "generator": "scripts/gen-security-matrix.mjs",
+      "source": null,
+      "files": 4,
+      "checked": 0,
+      "unchecked": 4,
+      "profiles": {},
+      "uncheckedReason": "Generated and validated by gen-security-matrix.mjs --check (CI).",
+      "pathsSha256": "de9412062adf3f3226ced0500cfaebcc86f40d3174ed57cf70dcc13308e05039"
+    },
+    {
+      "id": "generated-file-inventory",
+      "kind": "generated",
+      "component": null,
+      "description": "This inventory",
+      "generator": "scripts/security-file-inventory.mjs",
+      "source": null,
+      "files": 1,
+      "checked": 0,
+      "unchecked": 1,
+      "profiles": {},
+      "uncheckedReason": "Generated; security-file-inventory.mjs --check (CI).",
+      "pathsSha256": "6b9a73009ded8da75580e1ea943b3721706e398b8dd0b5091e5b2df1e1c61a1e"
+    },
+    {
+      "id": "generated-competitive",
+      "kind": "generated",
+      "component": null,
+      "description": "Competitive readiness documents",
+      "generator": "scripts/gen-competitive-docs.mjs",
+      "source": null,
+      "files": 6,
+      "checked": 0,
+      "unchecked": 6,
+      "profiles": {},
+      "uncheckedReason": "Generated; gen-competitive-docs.mjs --check (CI).",
+      "pathsSha256": "60d455dca986361d256d37c9855d39d90ff06274b9fe9bff8e39ff5d5f63cbab"
+    },
+    {
+      "id": "generated-agent-data",
+      "kind": "generated",
+      "component": "agent",
+      "description": "Curated publishers compiled into the agent, and the tray icons",
+      "generator": "scripts/gen-curated-publishers.mjs, tools/windows-installer/cmd/rem0te-tray/icons/gen-icons.mjs",
+      "source": null,
+      "files": 9,
+      "checked": 1,
+      "unchecked": 8,
+      "profiles": {
+        "go": 1
+      },
+      "uncheckedReason": "The icons are binary output of gen-icons.mjs, whose --check runs in CI (installer job).",
+      "pathsSha256": "f4eff6ee71fb6cd8c7e6e6e1d33f4aa67a461c849f00f566e72528fa3383c3eb"
+    },
+    {
+      "id": "generated-basemap",
+      "kind": "generated",
+      "component": "web",
+      "description": "World map geometry for the console",
+      "generator": "scripts/gen-basemap.mjs",
+      "source": null,
+      "files": 2,
+      "checked": 0,
+      "unchecked": 2,
+      "profiles": {},
+      "uncheckedReason": "Data, not code; read by Gitleaks and Trivy only (and excluded from Semgrep by name in .semgrepignore).",
+      "pathsSha256": "037d4e42fb8078b84a7801c61ef5f8760f02377b110acb3b01cbaf9b0f0f05c5"
+    },
+    {
+      "id": "lockfiles",
+      "kind": "generated",
+      "component": null,
+      "description": "Dependency lockfiles and the migration hash record",
+      "generator": "pnpm install, go mod tidy, cargo, pip-compile (bandit), scripts/check-migration-integrity.mjs --record",
+      "source": null,
+      "files": 5,
+      "checked": 3,
+      "unchecked": 2,
+      "profiles": {
+        "go": 1,
+        "rust": 1,
+        "sql": 1
+      },
+      "uncheckedReason": "pnpm-lock.yaml and the bandit requirements are scanned by OSV-Scanner, pnpm audit and dependency review, not by a stack profile's code tools.",
+      "pathsSha256": "7b8a4b58c8dd7fe52f636ddfd5e89664816a8c20273fb038bca9d8b0e5f5c036"
+    },
+    {
+      "id": "migrations",
+      "kind": "migrations",
+      "component": "api",
+      "description": "Prisma migrations (SQL)",
+      "generator": null,
+      "source": null,
+      "files": 233,
+      "checked": 233,
+      "unchecked": 0,
+      "profiles": {
+        "sql": 233
+      },
+      "uncheckedReason": null,
+      "pathsSha256": "9de1009f83e14139641af293df6fb0749eed0afb78a017ac5ea095119bc3f9a0"
+    },
+    {
+      "id": "workflows",
+      "kind": "workflows",
+      "component": null,
+      "description": "GitHub Actions workflows",
+      "generator": null,
+      "source": null,
+      "files": 15,
+      "checked": 15,
+      "unchecked": 0,
+      "profiles": {
+        "workflows": 15
+      },
+      "uncheckedReason": null,
+      "pathsSha256": "d66314e1a9f58a4a8e3197f0b9a6a44cd9ef93ae34bb84e659ab6096c96cd2fd"
+    },
+    {
+      "id": "tests-api",
+      "kind": "tests",
+      "component": "api",
+      "description": "API unit and end-to-end suites, their helpers and fixtures",
+      "generator": null,
+      "source": null,
+      "files": 481,
+      "checked": 477,
+      "unchecked": 4,
+      "profiles": {
+        "typescript": 477
+      },
+      "uncheckedReason": "Fixture data (JSON, a gzip capture) is not code; the suites themselves are TypeScript-profile files.",
+      "pathsSha256": "f96ead0abb71f122fc10836ff6c3229bd90229c7a2c6b5cec9bb64f3ef66d640"
+    },
+    {
+      "id": "tests-web",
+      "kind": "tests",
+      "component": "web",
+      "description": "Console unit, browser and screen-reader suites and their helpers",
+      "generator": null,
+      "source": null,
+      "files": 48,
+      "checked": 47,
+      "unchecked": 1,
+      "profiles": {
+        "typescript": 47
+      },
+      "uncheckedReason": "The axe baseline is data.",
+      "pathsSha256": "9dc9e6f4dd36ee44e4c57343723ea4332747256442937f3ee4f51ec99f515a67"
+    },
+    {
+      "id": "tests-agent",
+      "kind": "tests",
+      "component": "agent",
+      "description": "Go tests and their testdata",
+      "generator": null,
+      "source": null,
+      "files": 582,
+      "checked": 123,
+      "unchecked": 459,
+      "profiles": {
+        "go": 121,
+        "posix-sh": 1,
+        "python": 1
+      },
+      "uncheckedReason": "Testdata is fixture files (captured outputs, keys made for tests), not code; Gitleaks and Trivy read it.",
+      "pathsSha256": "403ed0b0ccb3abccf5ed1ace1bb8d28b30b23df05b1ec2dbb6ad9a30073a5c93"
+    },
+    {
+      "id": "tests-repo",
+      "kind": "tests",
+      "component": null,
+      "description": "Repository tooling tests, fixtures and the compatibility captures",
+      "generator": null,
+      "source": null,
+      "files": 324,
+      "checked": 24,
+      "unchecked": 300,
+      "profiles": {
+        "posix-sh": 2,
+        "powershell": 1,
+        "python": 3,
+        "typescript": 18
+      },
+      "uncheckedReason": "The compatibility captures (scripts/compat/wire) and the synthetic fixtures are recorded data, not code.",
+      "pathsSha256": "56119b906590b2b32d6fb93dc9575decb84de2e8806f149e7eb4f9eeb2b01541"
+    },
+    {
+      "id": "tests-lab",
+      "kind": "tests",
+      "component": null,
+      "description": "Lab harnesses for real-OS runs",
+      "generator": null,
+      "source": null,
+      "files": 9,
+      "checked": 9,
+      "unchecked": 0,
+      "profiles": {
+        "powershell": 2,
+        "typescript": 7
+      },
+      "uncheckedReason": null,
+      "pathsSha256": "6bca9be6d6be80b3836f788ec4f1a56ccb7d6c1dd09bef4f78efad15f6c1c392"
+    },
+    {
+      "id": "binary-assets",
+      "kind": "binary",
+      "component": null,
+      "description": "Images, icons, fonts, compressed captures and captions",
+      "generator": null,
+      "source": null,
+      "files": 223,
+      "checked": 0,
+      "unchecked": 223,
+      "profiles": {},
+      "uncheckedReason": "Not code. Gitleaks and Trivy read every tracked file; no stack profile applies to an image or a font.",
+      "pathsSha256": "099df9bd2e03db56228bac2829296bbd2aac0195dbb6195c58bd917ecaa1c9a3"
+    },
+    {
+      "id": "installers",
+      "kind": "installers",
+      "component": null,
+      "description": "Standalone verified installers and the server installer",
+      "generator": null,
+      "source": null,
+      "files": 3,
+      "checked": 3,
+      "unchecked": 0,
+      "profiles": {
+        "posix-sh": 2,
+        "powershell": 1
+      },
+      "uncheckedReason": null,
+      "pathsSha256": "c962fc18afd8fb4a2d31ece2376c7e58d323941a9468bd4150f77b5600677ab2"
+    },
+    {
+      "id": "infrastructure",
+      "kind": "infrastructure",
+      "component": null,
+      "description": "Deploy, release signing, systemd units, sudo wrappers, reverse proxy and the scanner container",
+      "generator": null,
+      "source": null,
+      "files": 38,
+      "checked": 23,
+      "unchecked": 15,
+      "profiles": {
+        "posix-sh": 18,
+        "python": 2,
+        "typescript": 3
+      },
+      "uncheckedReason": "systemd units, the Caddyfile, the scanner Dockerfile (Trivy's misconfiguration scan reads it) and the threat-model note are configuration; extensionless shell wrappers are covered by the shell profile through their shebang.",
+      "pathsSha256": "5905583d78305aa26b0426ca17b5394f717fa249679dc56234985d70cbef8f02"
+    },
+    {
+      "id": "security-config",
+      "kind": "config",
+      "component": null,
+      "description": "Scanner configuration, exception registers, trust inputs and rule packs",
+      "generator": null,
+      "source": null,
+      "files": 18,
+      "checked": 0,
+      "unchecked": 18,
+      "profiles": {},
+      "uncheckedReason": "Configuration and registers, validated by the scripts that read them (scan-exceptions.mjs §219, gen-trust.mjs, gen-security-matrix.mjs) rather than a stack profile.",
+      "pathsSha256": "216086fafe2c3a20c346b667207b1c76d51db5fec233c6682ea1009289974a16"
+    },
+    {
+      "id": "docs-executable",
+      "kind": "docs",
+      "component": null,
+      "description": "Documentation a CI script reads as input (executable documentation)",
+      "generator": null,
+      "source": null,
+      "files": 102,
+      "checked": 0,
+      "unchecked": 102,
+      "profiles": {},
+      "uncheckedReason": "Read by CI scripts (the invariants script reads the § paragraphs, dev-status the roadmap, the design-token check the tokens, the contract tests the examples); not code a stack profile reads.",
+      "pathsSha256": "036bd979c4960c1de2e781ffaaac43661816aedfee87fd774fccaeaf61fa09f9"
+    },
+    {
+      "id": "docs",
+      "kind": "docs",
+      "component": null,
+      "description": "Documentation, policies and templates",
+      "generator": null,
+      "source": null,
+      "files": 135,
+      "checked": 0,
+      "unchecked": 135,
+      "profiles": {},
+      "uncheckedReason": "Prose. The markdown link check (§228) resolves every relative link; Gitleaks and Trivy read it.",
+      "pathsSha256": "7a1db60f16d715c54d6e63b472af4ec60be96ecfb6ceebb6460bf0765220b2e3"
+    },
+    {
+      "id": "config",
+      "kind": "config",
+      "component": null,
+      "description": "Package manifests, compiler, lint and build configuration",
+      "generator": null,
+      "source": null,
+      "files": 32,
+      "checked": 10,
+      "unchecked": 22,
+      "profiles": {
+        "go": 1,
+        "rust": 1,
+        "typescript": 7,
+        "workflows": 1
+      },
+      "uncheckedReason": "JSON, YAML and TOML configuration; the manifests are read by pnpm audit, OSV-Scanner and dependency review.",
+      "pathsSha256": "c603c4671d2f7a0030d1b2fc50abd1bf25f32a27278edbcd759e75c3f45e14e2"
+    },
+    {
+      "id": "code-api",
+      "kind": "first-party",
+      "component": "api",
+      "description": "The API (NestJS), its schema, seeds and build scripts",
+      "generator": null,
+      "source": null,
+      "files": 946,
+      "checked": 945,
+      "unchecked": 1,
+      "profiles": {
+        "sql": 1,
+        "typescript": 944
+      },
+      "uncheckedReason": "Data inside the component: the curated application catalog (apps/api/src/software/curated-apps.json, gen-curated-publishers.mjs's input).",
+      "pathsSha256": "f5f9f047ecb0ed2481af3e85276694b60262fb86c8eaf0967bf206dceb4ebc9b"
+    },
+    {
+      "id": "code-web",
+      "kind": "first-party",
+      "component": "web",
+      "description": "The web console (Next.js) and its capture tooling",
+      "generator": null,
+      "source": null,
+      "files": 459,
+      "checked": 458,
+      "unchecked": 1,
+      "profiles": {
+        "typescript": 458
+      },
+      "uncheckedReason": "Stylesheets (globals.css): design-token rules are enforced by scripts/check-design-tokens.mjs (CI), not a stack profile.",
+      "pathsSha256": "3048d7a9a74876f8e69526e1d754c84024d82db6a73c3f347fb5d96ed1aa37f4"
+    },
+    {
+      "id": "code-launcher",
+      "kind": "first-party",
+      "component": "launcher",
+      "description": "The desktop launcher (Tauri: TypeScript front end, Rust back end)",
+      "generator": null,
+      "source": null,
+      "files": 8,
+      "checked": 7,
+      "unchecked": 1,
+      "profiles": {
+        "rust": 5,
+        "typescript": 2
+      },
+      "uncheckedReason": "The launcher's stylesheet; no CSS linter runs.",
+      "pathsSha256": "fc0826cadfebc164a520ae3999584c45a9102192e3b16862adda74d2ca624992"
+    },
+    {
+      "id": "code-agent",
+      "kind": "first-party",
+      "component": "agent",
+      "description": "The Windows agent, tray, Linux and macOS workers and release tools (Go)",
+      "generator": null,
+      "source": null,
+      "files": 194,
+      "checked": 194,
+      "unchecked": 0,
+      "profiles": {
+        "go": 192,
+        "powershell": 1,
+        "typescript": 1
+      },
+      "uncheckedReason": null,
+      "pathsSha256": "331bd6d2d7d3e373a122fdd62a98421280a227c1b10631c7fc59907a06304801"
+    },
+    {
+      "id": "code-ci-helpers",
+      "kind": "first-party",
+      "component": "ci",
+      "description": "Python CI helper for the Connect SDK candidate",
+      "generator": null,
+      "source": null,
+      "files": 1,
+      "checked": 1,
+      "unchecked": 0,
+      "profiles": {
+        "python": 1
+      },
+      "uncheckedReason": null,
+      "pathsSha256": "51b36ae580f6adb767e28b096c7f5f3fe596ff6f0cde472404c2d569bb6c6246"
+    },
+    {
+      "id": "code-repo-tooling",
+      "kind": "first-party",
+      "component": "tooling",
+      "description": "Repository scripts: generators, checks, scan gates, release evidence",
+      "generator": null,
+      "source": null,
+      "files": 52,
+      "checked": 52,
+      "unchecked": 0,
+      "profiles": {
+        "posix-sh": 1,
+        "powershell": 1,
+        "typescript": 50
+      },
+      "uncheckedReason": null,
+      "pathsSha256": "def86d53ddd728f945302552791f6735b1e82a7dc48f9465773e80d86388ac9b"
+    }
+  ]
+}

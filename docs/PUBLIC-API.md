@@ -39,8 +39,9 @@ server-side we store only a SHA-256 hash. Keys support:
   [security request routes](#security-requests-re-check-and-request-a-fix)), and the three
   reserved scopes below. **Creating a key asks you to confirm it is you only when
   Settings → Confirm it is you says so** for *API keys* (`apikey.create`). From
-  0.64 that is off by default, like every other function there, so a fresh
-  install asks only at sign-in; a Platform Admin can turn it on. When it is on,
+  0.322 it is on by default on a new installation (the owner's decision of
+  2026-12-30); an upgraded installation keeps what it had (off from 0.64
+  unless changed), and a Platform Admin can change it. When it is on,
   the API answers `403 STEP_UP_REQUIRED` (`apikey.create`), the console asks you
   to confirm it is you and sends the same request again, so the form is kept.
   It covers every scope, not only the one that enrols computers, because a key
@@ -419,7 +420,7 @@ device or through the tool that manages it.
   with `MACHINE_CREDENTIAL_REFUSED`, whatever the policy says), so this route asks
   for none. The scope itself is the gate: only a key with `enrollment:write` may
   mint without a fresh sign-in, *creating* that key asks you to confirm it is you when
-  Settings → Confirm it is you says so (off by default from 0.64), and every token a
+  Settings → Confirm it is you says so (on by default on a new installation from 0.322), and every token a
   key mints is audited with `mintedVia: "api-key"` and the key's id. See [sign-in.md](sign-in.md#install-links-and-api-keys).
   **The answer is a working install token** (0.288, §295): anyone holding a key with
   `enrollment:write` can enrol a computer into its customer. Never give such a key to
@@ -675,11 +676,12 @@ Errors share one envelope:
 | Situation | Status | `message` |
 | --- | --- | --- |
 | No or malformed `Authorization` header | 401 | `Missing or malformed API key` |
-| Revoked, expired or unknown key | 401 | `API key invalid, revoked, or expired` |
+| Revoked, expired or unknown key; or its creator no longer an active owner of its business, its business inactive or archived, or its platform container disabled (each read on every request, 0.325.2) | 401 | `API key invalid, revoked, or expired` |
 | Key lacks the route's scope | **401** | `Missing required scopes: <list>` |
 | Action needs Platform Admin, an owner, a fresh sign-in, a step-up or an approval | 403 | `MACHINE_CREDENTIAL_REFUSED` (0.161) |
 | Route declares no scope (never expected; the API refuses to start with one) | 403 | `ROUTE_NOT_DECLARED` |
 | An API key sent to a console (session-only) route | 401 | `API_KEY_NOT_ACCEPTED` |
+| `page`, `limit` or `status` malformed (not a whole number, below 1, repeated, or not a known status; 0.325.3) | 400 | `BAD_QUERY`, the message naming the parameter |
 | Id belongs to another business | 404 | `Not found` |
 | Over 20 a second or 300 a minute on a route, per key | 429 | rate limit; `Retry-After-burst` / `Retry-After-main` |
 

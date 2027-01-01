@@ -22,10 +22,10 @@
     },
     {
       "id": "connect.password-release-audited",
-      "title": "Releasing a RustDesk password needs a fresh sign-in and is audited first",
-      "summary": "The permanent password leaves only after an access check and a step-up, and the release is refused if its audit record cannot be written.",
-      "defaultState": "on",
-      "setup": "None",
+      "title": "Releasing a RustDesk password is audited first, and needs a fresh sign-in where Confirm it is you asks",
+      "summary": "The permanent password leaves only after an access check and, where Confirm it is you asks for credential.reveal, a step-up; the release is refused if its audit record cannot be written. In 0.233.8 that confirmation is off by default (0.64). From 0.322 (unreleased) it asks by default on a new installation, the owner's decision of 2026-12-30; an installation upgraded to 0.322 keeps the value it had.",
+      "defaultState": "conditional",
+      "setup": "None for the audit. The confirmation: on by default for a new 0.322 installation; on an upgraded or 0.233.8 installation a Platform Admin sets credential.reveal to Ask",
       "method": "Source review; integration tests in CI",
       "version": "0.233.8",
       "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
@@ -34,7 +34,7 @@
         "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/endpoints/endpoints.service.ts#L817-L830"
       ],
       "status": "partial",
-      "limitations": "Anyone who has seen a permanent password can connect without the portal until it is rotated. Not exercised against a real RustDesk session by this review."
+      "limitations": "Anyone who has seen a permanent password can connect without the portal until it is rotated. Not exercised against a real RustDesk session by this review. The 0.322 default is unreleased and not yet at a pushed commit; the evidence covers 0.233.8. Production settings unknown (not observed)."
     },
     {
       "id": "connect.preset-refused",
@@ -180,6 +180,72 @@
       "evidence": [],
       "status": "unknown",
       "limitations": "An assessment scope and retest plan are prepared in docs/security-transparency.md; none is commissioned."
+    },
+    {
+      "id": "commitment.no-backdoor",
+      "title": "Commitment: no intentional backdoor or hidden administrative access",
+      "summary": "The owner's policy statement, approved 2026-12-30: \"Rem0te contains no intentional backdoor or hidden administrative access.\" Technical support: the privileged paths found by the 0.318 internal review (Platform Admin, break-glass accounts, the recovery command on the host) are documented.",
+      "defaultState": "on",
+      "setup": "None (a policy statement, not a setting)",
+      "method": "Owner's policy statement; technical support by internal source review only",
+      "version": "0.321.1",
+      "commit": "81e09d34890d79e007091a0f609f2ebb2cc6b54e",
+      "reviewedAt": "2026-12-30T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/81e09d34890d79e007091a0f609f2ebb2cc6b54e/docs/security-transparency.md",
+        "https://github.com/agit8or1/rem0te/blob/81e09d34890d79e007091a0f609f2ebb2cc6b54e/docs/security-model.md"
+      ],
+      "status": "partial",
+      "limitations": "A statement of intent. The supporting review is internal and covers the source at 0.321.1 (unreleased); no independent assessment has checked it. It cannot prove the absence of an unintended flaw."
+    },
+    {
+      "id": "commitment.no-telemetry",
+      "title": "Commitment: no telemetry or usage data sent to the project",
+      "summary": "The owner's policy statement, approved 2026-12-30: \"Rem0te sends no telemetry or usage data to the project.\" Technical support: scripts/check-outbound.mjs fails CI when shipped code names an external host missing from security/outbound-inventory.json, and no listed destination is a project telemetry endpoint.",
+      "defaultState": "on",
+      "setup": "None (a policy statement, not a setting)",
+      "method": "Owner's policy statement; technical support by the check-outbound source scan and the reviewed outbound inventory (source review, no network observation)",
+      "version": "0.321.1",
+      "commit": "81e09d34890d79e007091a0f609f2ebb2cc6b54e",
+      "reviewedAt": "2026-12-30T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/81e09d34890d79e007091a0f609f2ebb2cc6b54e/scripts/check-outbound.mjs",
+        "https://github.com/agit8or1/rem0te/blob/81e09d34890d79e007091a0f609f2ebb2cc6b54e/security/outbound-inventory.json"
+      ],
+      "status": "partial",
+      "limitations": "The technical support is bounded to the build it covers (0.321.1 at 81e09d34, unreleased) and to host names in the code; destinations built from configuration appear as patterns. No isolated network observation was run. The optional update check asks GitHub's public API for this project's releases, and GitHub sees the server's address under its own terms; the build tools' own telemetry is switched off by the installer only from 0.318."
+    },
+    {
+      "id": "commitment.no-customer-data-sale",
+      "title": "Commitment: the project does not collect or sell customer data",
+      "summary": "The owner's policy statement, approved 2026-12-30: \"The project does not collect or sell customer data.\" Rem0te is self-hosted; the outbound inventory lists no destination that sends customer data to the project.",
+      "defaultState": "on",
+      "setup": "None (a policy statement, not a setting)",
+      "method": "Owner's policy statement (a business commitment); technical support by the reviewed outbound inventory",
+      "version": "0.321.1",
+      "commit": "81e09d34890d79e007091a0f609f2ebb2cc6b54e",
+      "reviewedAt": "2026-12-30T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/81e09d34890d79e007091a0f609f2ebb2cc6b54e/security/outbound-inventory.json"
+      ],
+      "status": "partial",
+      "limitations": "Not selling data is a business practice that no code check can prove. The inventory is bounded to the code reviewed (0.321.1, unreleased). Integrations an operator turns on (AI providers, warranty vendors, PSA, MDM) send data to those third parties, not to the project, as the inventory lists."
+    },
+    {
+      "id": "commitment.security-advisories",
+      "title": "Commitment: fixed vulnerabilities are published as GitHub Security Advisories",
+      "summary": "The owner's policy statement, approved 2026-12-30: \"Fixed vulnerabilities are published as GitHub Security Advisories.\" A process statement: no advisory had been published when this was reviewed.",
+      "defaultState": "unknown",
+      "setup": "Not applicable",
+      "method": "Owner's process statement; repository advisories read through the GitHub API (read-only) on the review date",
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-30T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/security/advisories"
+      ],
+      "status": "unknown",
+      "limitations": "GET repos/agit8or1/rem0te/security-advisories returned an empty list on 2026-12-30, so the process has not yet been exercised. This claim cannot be verified until a published advisory exists."
     }
   ],
   "checks": [
@@ -333,6 +399,19 @@
       ],
       "status": "verified",
       "limitations": "The run completing is not a score. The published score was 6.9 of 10 for this commit on 2026-12-29; Scorecard grades repository practices, not the product's security."
+    },
+    {
+      "id": "main.release-decision",
+      "name": "Release decision record (advisory; gates nothing)",
+      "scope": "push to main",
+      "result": "pending",
+      "runUrl": null,
+      "version": "0.324.0",
+      "commit": null,
+      "reviewedAt": null,
+      "evidence": [],
+      "status": "unknown",
+      "limitations": "Added in 0.324 (unreleased): ci.yml's release-decision job, on pushes to main only. It has not run on GitHub. It sees only ci.yml's check, audit and installer jobs, so it reports the security scans and source evidence missing and denies publishing and deploying."
     },
     {
       "id": "repo.secret-scanning",

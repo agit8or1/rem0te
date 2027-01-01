@@ -17,6 +17,7 @@ import { SessionEventsService } from './session-events.service';
 import { IsIn, IsOptional, IsString, Length } from 'class-validator';
 import { LAUNCH_FAILURE_REASONS, TRANSPORT_REASONS } from './connect-timeline';
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
+import { queryEnum, queryInt, queryLimit, queryPage } from '../common/query-params';
 
 class SessionTelemetryDto {
   @IsString() @Length(48, 48) token!: string;
@@ -101,12 +102,13 @@ export class SessionsController implements OnModuleInit, OnModuleDestroy {
     @Query('limit') limit?: string,
   ) {
     const result = await this.sessions.findAll(actor, {
-      status: status as SessionStatus | undefined,
+      // 0.325.3 (§350): strict status and paging; a malformed value is a 400, not a 500.
+      status: queryEnum(status, Object.values(SessionStatus), 'status'),
       technicianId,
       endpointId,
       businessId,
-      page: page ? parseInt(page, 10) : 1,
-      limit: limit ? parseInt(limit, 10) : 50,
+      page: queryPage(page),
+      limit: queryLimit(limit, 50, 200),
     });
     return { success: true, data: result };
   }
@@ -118,7 +120,7 @@ export class SessionsController implements OnModuleInit, OnModuleDestroy {
     @Query('days') days?: string,
     @Query('businessId') businessId?: string,
   ) {
-    const result = await this.sessions.getStats(actor, days ? parseInt(days, 10) : 30, businessId);
+    const result = await this.sessions.getStats(actor, queryInt(days, 30, 1, 3650, 'days'), businessId);
     return { success: true, data: result };
   }
 

@@ -1,11 +1,11 @@
 import { Injectable, ForbiddenException } from '@nestjs/common';
-import { spawn } from 'child_process';
 import * as os from 'os';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { HostMetricsService } from './host-metrics.service';
 import { stripEndpointCredentials } from '../endpoints/credential-columns';
+import { runFixed, type FixedBinary } from '../common/fixed-exec';
 
 @Injectable()
 export class AdminService {
@@ -75,20 +75,19 @@ export class AdminService {
     return rows.map((r) => stripEndpointCredentials(r));
   }
 
-  private runAsync(cmd: string, args: string[], timeoutMs: number): Promise<string> {
-    return new Promise((resolve) => {
-      let out = '';
-      // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- fixed commands (df, systemctl) with argument arrays and no shell (0.187)
-      const proc = spawn(cmd, args, { timeout: timeoutMs });
-      proc.stdout.on('data', (d: Buffer) => { out += d.toString(); });
-      proc.on('close', () => resolve(out.trim()));
-      proc.on('error', () => resolve(''));
-    });
+  /**
+   * One of the fixed read-only programs, bounded (0.325.0, §348): an absolute
+   * path, an argument array, no shell, a minimal environment, a killing
+   * timeout and a 64 KB output cap. '' when it did not run to an exit.
+   */
+  private async runAsync(cmd: FixedBinary, args: string[], timeoutMs: number): Promise<string> {
+    const r = await runFixed(cmd, args, { timeoutMs, maxBytes: 64 * 1024 });
+    return r.error ? '' : r.stdout.trim();
   }
 
   private async getDiskUsage() {
     try {
-      const out = await this.runAsync('df', ['-B1', '/'], 5000);
+      const out = await this.runAsync('/usr/bin/df', ['-B1', '/'], 5000);
       const parts = out.split('\n').slice(-1)[0].trim().split(/\s+/);
       const total = parseInt(parts[1], 10);
       const used = parseInt(parts[2], 10);
@@ -113,8 +112,8 @@ export class AdminService {
     return Promise.all(
       services.map(async ({ name, unit }) => {
         const [statusOut, pidOut] = await Promise.all([
-          this.runAsync('systemctl', ['is-active', unit], 3000),
-          this.runAsync('systemctl', ['show', unit, '--property=MainPID', '--value'], 2000),
+          this.runAsync('/usr/bin/systemctl', ['is-active', unit], 3000),
+          this.runAsync('/usr/bin/systemctl', ['show', unit, '--property=MainPID', '--value'], 2000),
         ]);
 
         const status = (['active', 'failed', 'inactive'].includes(statusOut) ? statusOut : 'unknown') as

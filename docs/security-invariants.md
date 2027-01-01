@@ -876,7 +876,10 @@ its API reads the policy, through `apps/api/scripts/lib/confirm-asks.mjs`
 the scratch-API suites. Nothing under `apps/api/src`, and not the seed, writes
 an `ask` row. `e2e-confirm-policy.mjs` (port 3761) starts from no rows, proves
 the defaults, then proves every rule on `ask` rows, and restores the rows it
-found. Behavioural proof: `e2e-confirm-policy.mjs`; unit:
+found. **0.322 (§340, the owner's decision of 2026-12-30)** makes four more
+keys ask by default on a new installation (`credential.reveal`,
+`apikey.create`, `monitoring.eventcollect` and `temporary.activate`), and
+migration 0400 keeps an upgraded installation's values. Behavioural proof: `e2e-confirm-policy.mjs`; unit:
 `apps/api/scripts/unit-confirm-policy.mjs`.
 
 §63 (0.50) is company-wide patch policies and the per-computer Patch policy
@@ -12390,6 +12393,366 @@ button says "(re-authenticate)" when the key asks. Proof:
 `e2e-event-log-collection.mjs` (`run-e2e.sh`, every key set to ask): the
 change without a fresh confirmation is `STEP_UP_REQUIRED` naming the key and
 writes nothing, the read is not asked, and the same change after a password
-step-up goes through.
+step-up goes through. **From 0.322 the key asks by default on a new
+installation** (§340, the owner's decision of 2026-12-30); §338's check now
+pins `default: 'ask'`.
+
+§340 (0.322) is four confirmations that ask by default on a new installation,
+at the owner's decision of 2026-12-30: revealing a device password
+(`credential.reveal`), creating an API key (`apikey.create`), changing a
+customer's event-collection policy (`monitoring.eventcollect`, from 0.321) and
+activating a temporary technician grant. Activation gets its own key,
+`temporary.activate` (Security & access): until 0.322 `temporary.access`
+covered both deciding a request and activating it. The owner's decision
+names activation only, so `temporary.access` now covers deciding and stays
+`off`. A protected-device exception still needs a passkey whatever either
+key says. The activate route declares
+`@StepUp('fresh.auth.passkey', 'temporary.activate')`, and
+`TemporaryAccessService.activate` asserts `temporary.activate`. This narrows
+the 0.64 "just on login" rule (§62) for these four keys only.
+
+**Upgrade.** An installation that is upgraded must not change behaviour
+silently. A key with no `ConfirmPolicy` row takes its catalog default, so
+without help an upgraded server would start asking for the four. Migration
+0400 (`0400_confirm_defaults_upgrade`) helps only where the installation
+already has users. A fresh database has none when migrations run: the seed
+or setup creates the first account afterwards. On such an installation it
+gives each key with no row an explicit row holding the value it had before
+0.322. That is `off` for the first three. For `temporary.activate` it is what
+`temporary.access` said (`ask` unless that row was exactly `off`, as
+`review.ts` reads a row), or `off` with no row. A saved row is never changed
+(`ON CONFLICT DO NOTHING`). Like 0071's, these inserts are not audited as
+`CONFIRM_POLICY_CHANGED`; 0.322's changelog records them as an upgrade note.
+A Platform Admin turns any of them to *Ask* under *Settings → Confirm it is
+you* (tightening never needs `confirm.relax`).
+
+**Pinned lists changed in this commit, disclosed:** §62's ask-by-default list
+grows from five keys to nine, with the off/ask counts. §62's per-file list
+moves `security-controls/temporary-access.service.ts` from `temporary.access`
+to `temporary.activate`. §338's catalog pattern moves from `default: 'off'`
+to `default: 'ask'`. The proofs keep fresh install and upgrade apart.
+`apps/api/scripts/unit-confirm-policy.mjs` checks that with no rows the four
+ask and a fresh method passes, and that 0400's `off` rows keep them from
+asking. `apps/api/scripts/e2e-confirm-policy.mjs` reads the defaults over
+HTTP on a database with no rows (a stale API key creation is now
+`STEP_UP_REQUIRED`). It then runs 0400's own SQL three times inside one
+transaction that is always rolled back. The transaction uses a throwaway
+schema holding only `User` and a copy of `ConfirmPolicy`. With no users,
+0400 writes no row. With a user and no rows, it writes four `off` rows. With
+saved `credential.reveal` and `temporary.access` rows set to `ask`, it keeps
+the first and gives activation `ask`. A second run changes nothing.
+
+§341 (0.322) covers two things from the owner's decision of 2026-12-30. The
+first is four public commitments, in the approved wording.
+
+- "Rem0te contains no intentional backdoor or hidden administrative access."
+- "Rem0te sends no telemetry or usage data to the project."
+- "The project does not collect or sell customer data."
+- "Fixed vulnerabilities are published as GitHub Security Advisories."
+
+They are in `.github/SECURITY.md` (*Commitments*), word for word and in
+bold, and in `docs/security-transparency.md`'s commitments table in quotes.
+Each is also a claim in `security/trust-inputs.json`
+(`commitment.no-backdoor`, `commitment.no-telemetry`,
+`commitment.no-customer-data-sale`, `commitment.security-advisories`). Each
+claim's summary quotes its sentence, and its method begins "Owner's policy
+statement" or "Owner's process statement". None is `verified`. The
+"no telemetry" claim is bound to `scripts/check-outbound.mjs` and
+`security/outbound-inventory.json` at a full commit, and its limitations say
+it is bounded to the build it covers and that no isolated network
+observation was run. The advisories claim stays below `verified` until a
+published advisory (`/security/advisories/GHSA-…`) is its evidence. On
+2026-12-30 the read-only `gh api repos/agit8or1/rem0te/security-advisories`
+returned an empty list.
+
+The second is release preparation that never publishes.
+`scripts/release-notes.mjs` builds the notes for a version range from
+`CHANGELOG.md`. Security fixes come first, then upgrade notes. Versions above
+`--published-through`, and the `[Unreleased]` section, are labelled. It
+imports no `child_process` or network module and reads no clock.
+`scripts/unit-release-notes.mjs` tests it on a synthetic changelog
+(`scripts/fixtures/release-notes-changelog.md`) in CI's check job. No script
+or workflow under `scripts/`, `apps/*/scripts/`, `.github/workflows/` or
+`deploy/` runs `gh release create`, `edit` or `delete`, or `gh workflow run`.
+`docs/release-publishing.md` is a maintainer page (`NOT_IN_APP`) with the
+owner's steps: a release comes from `main` after the stack merges,
+`release-assets.yml` attaches the source archive, SBOM, attestations and
+`SHA256SUMS`, `gh attestation verify` checks the result, and the page covers
+the stale drafts. No pinned list of an earlier section changes for §341.
+
+§342 (0.323) is sign-in by username (`sec.username-sign-in`), the owner's
+request of 2026-12-30 ("change login to username versus current email, make
+it like the other projects"): ClientSt0r's staff sign-in is Django's
+username field, and Rem0te's now matches it. **The login DTO's field changed,
+and this paragraph discloses it**: `LoginDto` takes `username` (1–254
+characters) and still takes `email` as the same field's old name, neither
+with `@IsEmail`, one of them required. `AuthService.login` reads the value
+through `signInIdentifier` (trimmed, lowercased) and looks it up **as a
+username first, then as an email** (`signInAccount`, two unique reads), so
+existing accounts, scripts and suites that sign in by email keep working.
+**Every protection is the account's, as before**: the lockout is keyed by the
+account id (`recordLoginFailure(user.id)`) whichever name was typed, the
+rate limit by address (`@RateLimit(10)` on the route), then status, the
+password, SSO enforcement, TOTP and the pre-MFA token exactly as before;
+passkeys and SSO are untouched. **An unknown username or email** verifies
+the typed password against `UNKNOWN_ACCOUNT_HASH` (an argon2id hash, the
+API's parameters, of thrown-away random bytes) before the same `Invalid
+credentials` a wrong password gets, so the answer and the argon2 work are
+the same; before 0.323 an unknown email returned without hashing. Usernames
+(`User.username`, migration 0410) are 3–150 of `[a-z0-9@.+_-]`, stored
+lowercased, unique, NOT NULL and CHECKed in the database; existing accounts
+were given one from their email's local part, deterministically
+(collisions numbered in order of creation), and an insert that names none
+gets one from the same SQL (`User_username_default`). Password reset stays
+by email. Proof: `unit-username.mjs` (CI: the rule, the derivation, the SQL
+agreeing with username.ts, the identifier, the guard) and, in `run-e2e.sh`,
+`e2e-username-sign-in.mjs` (the seeded administrator is `admin`; sign-in by
+username, email and the old field in any case; unknown and wrong answer
+byte for byte alike and in comparable time; the lockout across names; TOTP
+after a username) and `e2e-username-upgrade.mjs` (0410 on a database at the
+release before it: every name equals `assignUsernames` on the same rows,
+nothing else changed, twice the same). **No real person has signed in by
+username on a real server; every test is simulated.**
+
+§343 (0.323) is changing a username, at the owner's request of 2026-12-30.
+**Your own** goes through `PATCH /auth/profile` with your current password
+(argon2-verified, like an email change); the same name in other capitals is
+no change. **Anyone's**, by a Platform Admin only, through `PATCH
+/users/:userId/username`, which declares `@StepUp('permissions.change')` and
+asserts it before the service, which asserts Platform Admin before reading
+anything. Both check username.ts's rule on the server, refuse a name another
+account holds or that is another account's email (`assertUsernameFree`, so
+sign-in's username-first lookup can never take someone's email sign-in), let
+the unique index refuse the same under a race (`USERNAME_TAKEN`), and audit
+`USER_USERNAME_CHANGED` with the old and new names. An email change is
+refused when the address is another account's username. Sessions are
+untouched (a token names the account by id). **From the server**,
+`dist/cli/set-username.js --email <address> --username <name>` is a dry run
+without `--yes`, refuses a name outside the rule, a taken name or another
+account's email, and writes the name and its audit row
+(`actorAgent: set-username`) in one transaction; it sets no password and ends
+no session. The seed names a new install's first administrator `admin`
+(`SEED_ADMIN_USERNAME` overrides it), only when it creates the account.
+`users/users.controller.ts` keeps one key in §62's list,
+`permissions.change`. Proof: `e2e-username-sign-in.mjs` (`run-e2e.sh`, every
+key set to ask): without the password or with a wrong one refused; taken,
+taken in capitals, another's email, outside the rule refused and nothing
+written; the admin's change without a fresh confirmation is
+`STEP_UP_REQUIRED` naming `permissions.change` and writes nothing, after one
+it changes and audits; a confirmed Business User is refused; the CLI's dry
+run, refusals and change. **No real account's username has been changed on
+a real server; every test is simulated.**
+
+§344 (0.324) is the feature security contract (`sec.feature-security-contract`,
+the owner's security directive of 2026-12-30, its development-instructions
+section). Every new feature, route, job, agent action, outbound call or
+stored secret defines its authorization, input contract, side effects,
+failure behaviour, secret handling and tests in its pull request.
+[`feature-security-contract.md`](feature-security-contract.md) is the
+template, with the approved interfaces, test commands, decision rules and
+exception process; `.github/pull_request_template.md` has the *Security
+contract* section. Generated code and AI edits get the same controls. The
+check: both files exist and carry every heading of the contract;
+`CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md` and `.github/SECURITY.md` link
+the template and the pull request template; the template page is in
+`NOT_IN_APP`; and none of those six files names a private path. **It
+cannot check that a pull request filled the contract in**; that stays the
+reviewer's job.
+
+§345 (0.324) is the release decision record (`sec.release-decision`).
+`scripts/release-decision.mjs` writes a JSON decision for one commit: the
+allowed actions (tag a release candidate, publish, deploy), the failed
+controls, evidence references, an expiry, the exact reason and the next safe
+action. It is bound to the repository, the commit and base, the workflow and
+run, a policy digest (SHA-256 over the invariants script and page,
+`.scan-exceptions.json` and every workflow file), the scanner pins, the
+lockfile digests and the artifact digest. Workflow runs count only through
+`overlayRun` (§329): same repository and head repository, workflow, an
+allowed event, scope and commit; this run's jobs count only from `needs`
+inside `ci.yml` on a push to `main`. Missing, skipped, cancelled,
+unavailable, pending, stale (over 48 hours), failed or mismatched evidence
+never allows anything. `--verify` refuses a record for another commit
+(replay), a changed policy or lockfile, a missing or changed artifact, an
+expired or an altered record (`decisionSha256` is an integrity digest, not a
+signature). It refuses to run in a `pull_request` context and never writes a
+tracked file. `unit-release-decision.mjs` (CI's `check` job) tests it on
+synthetic fixtures. `ci.yml`'s `release-decision` job runs it **advisory
+only**: on a push to `main`, after `check`, `audit` and `installer` whatever
+their result, with `continue-on-error`, read-only permissions, no secrets and
+no credentials persisted; nothing needs it and no ruleset requires it. The
+security scans and source evidence run in other workflows, so that job
+reports them missing and denies publishing: the honest answer it can give.
+**It had not run on GitHub when 0.324 was written.**
+
+§346 (0.324) is the stack profiles and the control-to-test matrix
+(`sec.control-matrix`). `security/stack-profiles.json` maps each stack
+(TypeScript, Go, Rust, PowerShell, POSIX sh, Python, SQL migrations,
+workflows) to its tools, version pins, rules, file types, commands, CI jobs
+and known limits; `security/control-matrix.json` maps each control area to
+invariant sections, tests and CI steps, with a status (COMPLETE, PARTIAL,
+BLOCKED, NOT APPLICABLE, NOT VERIFIED) and its reason.
+`scripts/gen-security-matrix.mjs --check` (CI) fails when a pin is no longer
+in the file that fixes it, a job or step is gone, a section or test does not
+exist, COMPLETE names a test CI does not run (a test file proves only that a
+test exists), or a short status lists no gaps; it writes
+[`security-stack-profiles.md`](security-stack-profiles.md),
+[`security-control-matrix.md`](security-control-matrix.md) and CSV and JSON
+exports. Configured is not passed: results stay in `security-evidence.md`.
+
+§347 (0.324) is the file inventory (`sec.file-inventory`).
+`scripts/security-file-inventory.mjs` classifies every tracked file by
+`security/file-inventory-rules.json` (first-party code by component, tests
+and fixtures, documentation including documentation CI reads, generated files
+with their generator, vendored code with its source, binaries and assets,
+migrations, installers, workflows, infrastructure, configuration) and records,
+per category, how many files a stack profile checks and why the rest are not.
+`security/file-inventory.json` holds counts and a SHA-256 of each category's
+sorted paths, never the paths. `--check` (CI) fails on a tracked file in no
+category, a category with unchecked files and no reason, a generated category
+with no generator, and on drift: add, move or remove a file and regenerate
+the inventory in the same commit.
+
+§348 (0.325) holds every process start in first-party code to a reviewed
+list, the owner's defensive-coding directive of 2026-12-30 (its §13).
+**Execution contract.** A site starts a fixed, trusted program by absolute
+path (or one resolved from a fixed system directory), passes an argument
+array and never a command string, never asks for a shell, gives the child a
+controlled environment and working directory, bounds it in time and in
+output, and reads its exit status. Sites that run a generated script (the
+signed PowerShell and `/bin/sh -s` workers) hold the same contract at the
+interpreter, and keep what reaches the script under their own sections.
+**The inventory.** In the API, five files, one start each:
+`admin/host-security/host-runner.ts` (§84, §175, the host's closed command
+list and the helper socket), `common/fixed-exec.ts` (new: `runFixed`),
+`network-monitors/probes.ts` (`/usr/bin/ping`, a fixed argument vector),
+`public/windows-msi.ts` (§77, two fixed binaries) and
+`software/winget-index.service.ts` (sqlite3 over the downloaded index, two
+fixed queries). `runFixed` starts only an absolute program on
+`FIXED_BINARIES` (`df`, `systemctl`, `hbbs` and `hbbr --version`,
+`sqlite3`), refuses anything else and any argument that is not a bounded
+string without NUL before a process exists, and runs with `shell: false`,
+working directory `/`, the environment `FIXED_EXEC_ENV` (PATH, LANG, LC_ALL;
+never the API's own, which carries its database URL and secrets), a timeout
+that kills and an output cap; a missing, hung or over-talkative program is a
+reason, never an exception. The server status page's `df` and `systemctl`
+reads, the `hbbs`/`hbbr --version` reads and the heartbeat's hbbs peer
+snapshot used to run by name through PATH, inherit the API's whole
+environment and (the version reads) wait with no timeout or cap; they now go
+through `runFixed`, and the winget index read uses the absolute tool and the
+minimal environment. The web app's runtime starts nothing. In the Go agent and
+workers, 25 files that import `os/exec`, each pinned with its count of
+`exec.Command`/`exec.CommandContext` and of those with no context: the
+detached remote worker (§87), the tray's chat window and tray host, the
+script executor (its own timer, job object and output caps), schtasks (its
+own 60-second timer), and the interactive bootstrap and installer runs. The
+RustDesk identity read in `action_windows.go` and the RustDesk version read
+in `platform_windows.go` waited with no bound; both now have a context
+timeout. No Go code uses `os.StartProcess` or `syscall.Exec`;
+`CreateProcessAsUser` is the tray host's alone and `ShellExecute` only
+elevates the installer and opens the tray's validated chat link. The Rust
+launcher starts RustDesk only, twice (`--config`, then `--connect`), in
+`launch.rs`. From 0.325.1 it checks both values at that boundary: the
+peer ID has the server's launch-ID shape and the config is one inert token
+starting with a letter, so neither can be read as an option. Two semgrep exceptions for the moved API sites became one for
+`common/fixed-exec.ts` in `.scan-exceptions.json`. **Changed in this
+release, disclosed in 0.325.0's changelog:** the hbbs-snapshot check (one
+sqlite3 call in `enrollment.service.ts`) now counts the one
+`runFixed(SQLITE3_PATH, …)` call, and the winget index check requires the
+absolute tool, the minimal environment and the killing timeout; both are
+stricter than before. Proof: `unit-defensive-contracts.mjs` (CI): programs
+by name, outside the list or with a NUL refused before a process starts;
+shell syntax in an argument reaches the program as literal text; a non-zero
+exit is a status; over-long output and a program that does not finish are
+stopped. The Go timeouts are compiled for Windows (`go vet`) but have not
+run on a real Windows computer.
+Changed in 0.325.9: `applocker_windows.go`'s reviewed count is three, after
+the owner's cs-r24 change that runs its three literal `powershell.exe`
+commands each with a context.
+
+§349 (0.325) is an API key's rights ending at once, the owner's
+defensive-coding directive of 2026-12-30 (its §17). A key is its own machine
+principal (§152): its rights are its scopes, and only while the person who
+made it is still an active owner of the key's business (or a Platform Admin).
+Owner is the highest business role, so this is the intersection of the
+key's scopes and the creator's current rights. `ApikeysService.resolveBearer`
+reads all of it from the database on every request, with no cache. It
+refuses a revoked key, an expired key, a key whose business is inactive or
+archived, a key whose platform container is disabled, and a key whose
+creator is no longer active or no longer an owner, in that order. **Fixed in
+0.325.2:** the disabled-container check was missing. A key kept working in a
+disabled container while its business row stayed active, although that
+container's people were already refused at sign-in and on every request
+(`jwt.strategy`). Proof: `unit-defensive-contracts.mjs` (CI) runs
+`resolveBearer` against a database double, with one case for each refusal.
+From 0.325.6, `e2e-authz-matrix.mjs` (`run-e2e.sh`) is the authorization
+regression library the directive's §27 asks for. It checks seven identities
+(anonymous, an end user, a technician, a business owner, a Platform Admin,
+an API key and a temporary grant) against their own and another business's
+device. For every refused write (access mode, a tag, an action request,
+cancelling another business's queued action), it proves the device row, the
+tags and the action queue are unchanged. Each of these refuses the next
+request: an API key's creator demoted, the key revoked, expired, or its
+container disabled; a technician's capabilities removed; a sign-out; a
+temporary grant's window closed. It also checks the safe-error cases of
+§350 and §351 through the API.
+
+§350 (0.325) is strict input on the list routes and the routes that took an
+inline body type, the owner's defensive-coding directive of 2026-12-30 (its
+§15). **Query values.** `common/query-params.ts` reads a page, a limit, a
+bounded number, a date, an enum value or a bounded text value as exactly the
+shape the route documents. A repeated key, a value that is not a whole
+number, a page or limit below 1, an unreadable date and a value outside the
+enum are refused with `400 BAD_QUERY`, and the message names the parameter.
+A limit above the route's page size is still brought down to it, as
+documented. The device list, notes, sessions and their statistics, the audit
+log, Quick Connect history and the public computers list used `parseInt` or
+`new Date` on the raw value, or cast the status. A malformed value then
+reached the database as NaN, a negative offset, an Invalid Date or an
+unknown enum value. The result was a 500, a reversed page or, for notes, a
+page with no ceiling at all. **Bodies.** The device access mode, the device
+password and the TRMM link took an inline type, which the ValidationPipe
+does not check, so any JSON value reached the service. Each now takes a DTO
+(`SetAccessModeDto`, `SetPasswordDto`, `TrmmLinkDto`). The device create,
+update, tag and grant DTOs bound every text field. The TRMM resolve query
+reads each value once, bounded. Still open, as a roadmap item: the global
+ValidationPipe's implicit conversion turns a number or an object sent for a
+string field into text before `@IsString()` sees it (`sec.implicit-string-conversion`).
+Proof: `unit-defensive-contracts.mjs` (CI) runs the helpers, and runs the
+real ValidationPipe with main.ts's options over the new DTOs.
+
+§351 (0.325) covers what leaves the API through its errors and logs, the
+owner's defensive-coding directive of 2026-12-30 (its §20). **Errors.** A
+5xx log line, and the `path` of every error body, carries the request path
+with its query string removed (`loggablePath`), bounded and with control
+characters escaped. Install, enrolment, invite and MDM callback links carry
+their token in the query string, and until 0.325.4 any 5xx on them wrote it
+to the log, and every error body echoed it. Before that, only the search
+route's query string was kept out of the log (0.33). That check now covers
+every route. From 0.325.6 the router's own 404 message, which repeated the
+URL, carries the path without its query string too. **Logs.** Both entry points log through `SafeConsoleLogger`
+(`common/safe-logger.ts`), which writes each message as one line: CR, LF,
+other control characters and the Unicode line separators become `\xNN`.
+The log is plain text and often carries text a device or a peer supplied, so
+a newline in that text could start a line that read like the API's own. A
+stack trace is passed separately and keeps its lines. Proof:
+`unit-defensive-contracts.mjs` (CI).
+
+**Files (0.325.5, its §16 and §18).** The RustDesk client the server caches
+and hands out (`cachedWindowsClient`) is now downloaded within limits. The
+deadline is 10 minutes, each socket must make progress every 60 seconds,
+and the size cap is 256 MB. The download goes to an exclusive temporary file
+of its own at 0600, which becomes 0644 only after the digest check, before
+the rename. A redirect is followed only to GitHub's download hosts over
+https (`clientDownloadNext`), with no credentials and no other port. Until
+0.325.5 it followed any `Location`, and it had no timeout and no size cap.
+Two requests for one version shared one temporary file. A stream error was
+unhandled. With no published digest the file is still cached unverified, as
+§179 says, and the scripts' Authenticode check is what stands. The branding
+logo upload is held in memory and judged by its bytes (`sniff`, as chat
+attachments are). It is named by what it is, then written exclusively and
+renamed into place. It used to be streamed to the served directory under the
+extension of the type the browser claimed. Proof: `unit-defensive-contracts.mjs`
+(CI) covers the redirect rule, the bounds and the sniff. The logo route has
+no behavioural test of its own (Platform Admin only).
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
