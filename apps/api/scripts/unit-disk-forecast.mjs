@@ -170,7 +170,8 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
 // ── The kind ────────────────────────────────────────────────────────────────
 {
-  check('kind: DISK_FORECAST is the last monitor kind, after CREDENTIAL_ROTATION', E.MONITOR_KINDS.at(-1) === 'DISK_FORECAST' && E.MONITOR_KINDS.at(-2) === 'CREDENTIAL_ROTATION' && E.MONITOR_KINDS.length === 20);
+  // 0.326: WINDOWS_SUPPORT (§352) follows it; DISK_FORECAST stays at index 19, right after CREDENTIAL_ROTATION.
+  check('kind: DISK_FORECAST comes right after CREDENTIAL_ROTATION, and only 0.326\'s WINDOWS_SUPPORT after it', E.MONITOR_KINDS[19] === 'DISK_FORECAST' && E.MONITOR_KINDS[18] === 'CREDENTIAL_ROTATION' && E.MONITOR_KINDS.length === 21 && E.MONITOR_KINDS[20] === 'WINDOWS_SUPPORT');
   check('kind: opt-in — no RECOMMENDED monitor has it', !E.RECOMMENDED.some((r) => r.kind === 'DISK_FORECAST'));
   check('kind: its own set, exactly it; the rotation set unchanged', j([...E.FORECAST_KINDS]) === j(['DISK_FORECAST']) && j([...E.ROTATION_KINDS]) === j(['CREDENTIAL_ROTATION']));
   const def = E.parseParams('DISK_FORECAST', {});
@@ -348,7 +349,8 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0184_disk_forecast', 'migration.sql'), 'utf8');
   check('0184: adds the enum value, creates no monitor and no column', /ALTER TYPE "MonitorKind" ADD VALUE IF NOT EXISTS 'DISK_FORECAST';/.test(sql) && !/INSERT INTO|ADD COLUMN|CREATE TABLE/i.test(sql.replace(/^--.*$/gm, '')));
   const kinds = /"MonitorTicketPolicy_kinds" CHECK \(\s*"kinds" IS NULL OR "kinds" <@ ARRAY\[([^\]]*)\]/.exec(sql)?.[1];
-  check('0184: the automatic-ticket kinds CHECK is MONITOR_KINDS, in order', kinds && j(kinds.split(',').map((x) => x.trim().replace(/'/g, ''))) === j(E.MONITOR_KINDS), kinds);
+  // 0.326: 0184's CHECK is MONITOR_KINDS as it stood then (the first 20), in order; 0420 re-makes it with WINDOWS_SUPPORT (unit-os-support-fleet.mjs).
+  check('0184: the automatic-ticket kinds CHECK is MONITOR_KINDS up to DISK_FORECAST, in order', kinds && j(kinds.split(',').map((x) => x.trim().replace(/'/g, ''))) === j(E.MONITOR_KINDS.slice(0, 20)), kinds);
 }
 
 if (failures.length) {

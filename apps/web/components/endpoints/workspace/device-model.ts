@@ -258,6 +258,7 @@ export const MONITOR_KIND_LABEL: Record<string, string> = {
   SECURITY_POLICY_DRIFT: 'Security policy drift',
   CREDENTIAL_ROTATION: 'Credential rotation',
   DISK_FORECAST: 'Disk forecast',
+  WINDOWS_SUPPORT: 'Windows support',
 };
 
 const EVENT_LEVEL: Record<number, string> = { 0: 'any', 1: 'Critical', 2: 'Error', 3: 'Warning', 4: 'Information', 5: 'Verbose' };
@@ -292,6 +293,7 @@ export function describeMonitor(kind: string, p: Record<string, unknown>): strin
     case 'SECURITY_POLICY_DRIFT': return `out of a security policy's compliance for ${n('hours') ?? 24} hours${p.conflicts === false ? '' : ', or its assignments in conflict'}${(n('group') ?? 0) >= 2 ? `; grouped from ${n('group')} devices` : ''}`;
     case 'CREDENTIAL_ROTATION': return `a password rotation not acknowledged by the device for ${n('hours') ?? 24} hours${p.failed === false ? '' : ', or an automatic rotation given up'}${p.refused === false ? '' : ', or a confirmation refused'}${p.notStaged === false ? '' : ', or a rotation after a revocation not staged'}`;
     case 'DISK_FORECAST': return `a fixed drive or mount point forecast to be full within ${n('days') ?? 14} days, from the last ${n('windowDays') ?? 14} days of its history`;
+    case 'WINDOWS_SUPPORT': return `Windows out of support${(n('daysBefore') ?? 90) > 0 ? `, or ending within ${n('daysBefore') ?? 90} days` : ''}${(n('behindDays') ?? 45) > 0 ? `, or missing a monthly update released over ${n('behindDays') ?? 45} days ago` : ''}`;
     case 'EVENT_MATCH': {
       const ids = Array.isArray(p.ids) && p.ids.length ? `event ID ${(p.ids as number[]).join(', ')}` : null;
       const levels = Array.isArray(p.levels) && p.levels.length ? (p.levels as number[]).map((l) => EVENT_LEVEL[l] ?? l).join(' / ') : null;

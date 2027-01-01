@@ -57,6 +57,23 @@ seen from here, so a device enrolled in them is still named, and the sentence sa
 upgrade it to a supported release (a feature update, which no plan installs) or enrol it in Extended Security Updates.
 A [feature upgrade policy](#feature-upgrade-policies-0245) (0.245) says which of those computers could take one.
 
+**Across the fleet (0.326, §352).** The same table now answers fleet-wide. The device list marks such a device
+*Windows out of support* (or *Support ending soon*, within 90 days), and **More filters → Windows support** lists
+them (`osSupport=ended` or `ending`; a saved view may keep it, a rule group may not). The device header shows the same
+chip, linking to the Patches tab. The dashboard's header line says "N devices run Windows out of support" only when
+N is above zero, and links to that list. The server decides each, and unknown never counts. The **Windows support**
+monitor (opt-in: *Monitoring → Monitors*, kind *Windows support*) raises one alert per device when support has ended,
+ends within *daysBefore* days (default 90, 0 = off), or a monthly update is missed (below). Each alert is notified once,
+and again only if its cause changes (ending to ended). It clears when the inventory reports a supported build.
+
+**A missed monthly update (0.326).** The Patch status card's *Monthly updates* row, and the monitor's *behindDays*
+(default 45, 30 – 180, 0 = off), compare the revision the agent reports (the UBR) with the Security Update Guide
+months the vulnerability feed stores ([vulnerabilities](vulnerabilities.md)). When a fix for the device's build was
+released more than that many days ago and the revision is below it, the row names the month, the KB and the revision.
+With the feed off or stale, an agent before 0.143, or an inventory over 36 hours old, it says *unknown* and why, never
+current. This catches a supported build whose updates stalled. On a build out of servicing those fixes are Extended
+Security Updates only.
+
 These rules are enforced twice: by the portal, when you build a deployment, and again by **the device**, which
 asks Windows Update for each named update and decides from that answer. The KBs and titles in a plan are what the
 approvers *see*, and they are signed, but the agent never consults them. A misleading title can mislabel an update. It

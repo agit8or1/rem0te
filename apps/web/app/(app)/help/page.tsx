@@ -1177,7 +1177,10 @@ const SECTIONS: Section[] = [
           <em>Unsupported</em>, finding by finding, with the worst one as the check&apos;s. <em>Unknown</em> means it
           could not be read and is never shown as healthy. The Windows support row is worked out on the server from
           the last inventory and a table of end-of-servicing dates; nothing is sent to the device, and a table more
-          than a year old says <em>Unknown</em> rather than <em>Supported</em>.
+          than a year old says <em>Unknown</em> rather than <em>Supported</em>. The same answer marks devices{' '}
+          <em>Windows out of support</em> in the device list (with a filter), on the device header and on the
+          dashboard, and the opt-in <strong className="text-foreground">Windows support</strong> monitor alerts once
+          per device.
         </p>
         <p>
           From 0.254 the Microsoft Defender check also lists the antivirus, antispyware and firewall products Windows

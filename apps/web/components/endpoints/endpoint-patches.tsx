@@ -74,9 +74,18 @@ export interface Summary {
 }
 /** 0.237 (§233): Diagnostics' end-of-servicing finding for this computer's Windows build. */
 export interface OsSupportView { state: 'healthy' | 'warning' | 'critical' | 'unknown'; detail: string; endsOn: string | null; build: string | null }
+/** 0.326 (§352): Windows only (not_assessed otherwise), from the same osSupport(). */
+export interface WindowsSupportView { state: 'ended' | 'ending' | 'supported' | 'unknown' | 'not_assessed'; endsOn: string | null; detail: string; build: string | null }
+/** 0.326 (§352, pm.quality-update-staleness): a monthly update released more than 45 days ago that this revision lacks. */
+export interface QualityUpdatesView {
+  state: 'behind' | 'current' | 'unknown' | 'not_applicable'; reason: string | null; build: string | null; revision: number | null;
+  missing: { fixedRevision: number; kb: string | null; releasedAt: string } | null; days: number | null; detail: string;
+}
 export interface Patches {
   summary: Summary;
   osSupport?: OsSupportView;
+  windowsSupport?: WindowsSupportView;
+  qualityUpdates?: QualityUpdatesView;
   supported: boolean; scannedAt: string | null; scanRequestedAt: string | null; scanPending: boolean; error: string | null;
   managers: { id: string; label: string }[]; autoUpdate: string | null;
   reboot: { pending: boolean; sources: string[] } | null;
@@ -105,7 +114,7 @@ const MANAGED: Record<Summary['managedBy']['state'], string> = { rem0te_or_windo
 const age = (h: number | null) => (h == null ? '' : h < 1 ? 'under an hour old' : h < 48 ? `${Math.round(h)} h old` : `${Math.round(h / 24)} days old`);
 
 /** The evidence first: where it came from, how old it is, and who manages updates here. */
-export function PatchSummaryCard({ s, platform, aside, className, osSupport }: { s: Summary; platform?: unknown; aside?: React.ReactNode; className?: string; osSupport?: OsSupportView }) {
+export function PatchSummaryCard({ s, platform, aside, className, osSupport, quality }: { s: Summary; platform?: unknown; aside?: React.ReactNode; className?: string; osSupport?: OsSupportView; quality?: QualityUpdatesView }) {
   // Linux and macOS (0.35): their own package manager, no KBs, and nothing rem0te deploys.
   const os = osName(platform);
   const posix = os === 'Linux' || os === 'macOS';
@@ -125,6 +134,12 @@ export function PatchSummaryCard({ s, platform, aside, className, osSupport }: {
             : osSupport.state === 'warning'
               ? <span className="text-status-warning" data-testid="patch-os-support">ends {osSupport.endsOn}</span>
               : <span data-testid="patch-os-support">until {osSupport.endsOn}</span>)}
+          {/* 0.326 (pm.quality-update-staleness): from the Security Update Guide months the vulnerability feed stores. Unknown says why. */}
+          {!posix && quality && quality.state !== 'not_applicable' && row('Monthly updates', quality.state === 'behind' && quality.missing
+            ? <span className="text-status-warning" data-testid="patch-quality-updates" data-state="behind">missing the update released {quality.missing.releasedAt}{quality.missing.kb ? ` (${quality.missing.kb})` : ''}</span>
+            : quality.state === 'current'
+              ? <span data-testid="patch-quality-updates" data-state="current">no missed monthly update found</span>
+              : <span className="text-muted-foreground" data-testid="patch-quality-updates" data-state="unknown">unknown: {quality.detail}</span>)}
           {row('Who manages patching', <span>{posix ? (os === 'Linux' ? 'The package manager on the device (apt, dnf or zypper)' : 'Software Update on the device') : s.managedBy.state === 'external' ? s.managedBy.managers.map((m) => m.label).join(', ') : MANAGED[s.managedBy.state]}</span>)}
           {!posix && row('Relevant KBs', s.relevantKbs.length ? s.relevantKbs.join(', ') : s.evidence.source === 'none' ? 'unknown' : 'none offered')}
           {row('Deploy from rem0te', s.deploy.possible ? 'available' : <span className="text-muted-foreground">{s.deploy.reason}</span>)}
@@ -138,6 +153,12 @@ export function PatchSummaryCard({ s, platform, aside, className, osSupport }: {
                 ? 'Windows Update offers no security updates to this build, so neither Install updates nor a patch policy can install one. Upgrade it to a supported Windows release, or enrol it in Extended Security Updates where Microsoft offers them.'
                 : 'Plan the upgrade to a supported Windows release before then.'}
             </span>
+          </p>
+        )}
+        {!posix && quality?.state === 'behind' && (
+          <p className="flex gap-2" data-testid="patch-quality-updates-note">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />
+            <span>{quality.detail}</span>
           </p>
         )}
         {s.managedBy.explanation && s.managedBy.state !== 'rem0te_or_windows_update' && (
@@ -450,7 +471,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
     const b = p.basic;
     return (
       <div className="space-y-4">
-        <PatchSummaryCard s={p.summary} platform={platform} osSupport={p.osSupport} />
+        <PatchSummaryCard s={p.summary} platform={platform} osSupport={p.osSupport} quality={p.qualityUpdates} />
         <InstallUpdates endpointId={endpointId} p={p} onOpenAgentCard={onOpenAgentCard} />
         {os !== 'Linux' && os !== 'macOS' && <PatchPolicySetting endpointId={endpointId} />}
         {os !== 'Linux' && os !== 'macOS' && <EffectivePatchPolicyCard endpointId={endpointId} />}
@@ -513,7 +534,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
   const installable = p.updates.filter((u) => u.installable);
   return (
     <div className="space-y-4">
-      <PatchSummaryCard s={p.summary} platform={platform} osSupport={p.osSupport} />
+      <PatchSummaryCard s={p.summary} platform={platform} osSupport={p.osSupport} quality={p.qualityUpdates} />
       {/* 0.94 (UX P1-8): the eleven stages, from this read only. */}
       <PatchLifecycleCard facts={{
         signed: true, scanRequestedAt: p.scanRequestedAt, scanPending: p.scanPending, scannedAt: p.scannedAt, scanError: p.error,

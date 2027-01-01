@@ -1461,6 +1461,12 @@ jobs:
       - name: Windows servicing in patching tests
         run: node apps/api/scripts/unit-os-servicing.mjs
 
+      # 0.326 (§352): out-of-support Windows across the fleet (list badge and
+      # filter, dashboard count), the WINDOWS_SUPPORT monitor, and a monthly
+      # update missed, from the stored Security Update Guide months.
+      - name: Windows support across the fleet tests
+        run: node apps/api/scripts/unit-os-support-fleet.mjs
+
       # 0.242 (§238): installed-application end of support from the bundled,
       # sourced table: the table's sources and dates, matching, the 90-day and
       # month edges, and Unknown never read as supported.

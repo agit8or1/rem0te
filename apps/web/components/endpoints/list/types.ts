@@ -47,6 +47,8 @@ export interface DeviceFilters {
   inventory: '' | 'active' | 'offline' | 'stale' | 'retired' | 'pending';
   /** 0.279 (§286): by billing exclusion; any = anything but none. Never part of a rule. */
   exclusion: '' | 'any' | 'none' | 'lab' | 'spare' | 'customer_owned_unmanaged' | 'other';
+  /** 0.326 (§352): Windows support ended, or ending within 90 days (the server decides). Never part of a rule. */
+  osSupport: '' | 'ended' | 'ending';
   /**
    * 0.174 (rep.drilldowns): a report figure's computers, from the figure's
    * link (lib/report-drilldowns.ts). Never stored in a view or a rule; the
@@ -62,7 +64,7 @@ export interface DeviceFilters {
 export const EMPTY_FILTERS: DeviceFilters = {
   search: '', businessId: '', siteId: '', online: '', alerts: '', restartPending: false, agent: '', status: 'current', groupId: '',
   platform: '', os: '', tag: '', patches: '', rustdeskMin: '', rustdeskMax: '', notSeenDays: '', seenWithinDays: '', warranty: '',
-  windowsRole: '', deviceClass: '', mine: '', inventory: '', exclusion: '', drill: '', drillDays: '', drillEntry: '',
+  windowsRole: '', deviceClass: '', mine: '', inventory: '', exclusion: '', osSupport: '', drill: '', drillDays: '', drillEntry: '',
 };
 
 /** The filters a rule group may use (0.34) — the server refuses any other in a rule. */
@@ -127,6 +129,8 @@ export interface DeviceRow {
   /** 0.56: what the Hardware card shows, for the Warranty column's vendor link. */
   hardware?: { manufacturer: string | null; model: string | null; serialNumber: string | null };
   warranty?: { endsAt: string | null; state: 'expired' | 'expiring_30' | 'expiring_60' | 'expiring_90' | 'active' | 'unknown' };
+  /** 0.326 (§352), from the server (patching/os-support-fleet.ts): Windows support. Unknown and not assessed draw nothing. */
+  osSupport?: { state: 'ended' | 'ending' | 'supported' | 'unknown' | 'not_assessed'; endsOn: string | null; detail: string };
   /** 0.279 (§286), from the server: the inventory state (common/inventory-state.ts), why it was retired, and the billing exclusion. */
   inventory?: { state: 'active' | 'offline' | 'stale' | 'retired' | 'pending'; retiredReason: string | null; retiredAt: string | null; billingExclusion: string };
 }

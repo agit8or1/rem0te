@@ -143,6 +143,8 @@ const got = (kind, v, where = 'detail') => {
   for (let t = NOW.getTime() - 14 * DAY; t <= NOW.getTime(); t += 6 * HOUR) series.push({ t, used: Math.round((97 + 0.5 * ((t - NOW.getTime()) / DAY)) * 10) / 10 });
   const fc = E.evaluateForecast(rule('disk-forecast', 'DISK_FORECAST', {}), { id: 'ep1', name: 'PC-1' }, [{ drive: 'C:', points: series }], NOW);
   got('DISK_FORECAST', fc.drives?.[0]?.v);
+  // 0.326 (§352): Windows out of support, from the inventory (a Windows 10 22H2 build, ended 2025-10-14).
+  got('WINDOWS_SUPPORT', E.evaluateWindowsSupport(rule('windows-support', 'WINDOWS_SUPPORT', {}), { platform: 'windows', agentVersion: '0.325.0', osCaption: 'Microsoft Windows 10 Pro', osBuild: '19045', osRevision: 6456, inventoryAt: ago(HOUR).getTime() }, 'PC-1', [], 'off', E.EMPTY_STATE, NOW));
 
   for (const [kind, ev] of kinds) {
     const want = EV.EVIDENCE_BY_KIND[kind];
@@ -164,7 +166,7 @@ const got = (kind, v, where = 'detail') => {
   const enumKinds = [...(schema.match(/enum MonitorKind \{([\s\S]*?)\}/)?.[1] ?? '').matchAll(/^\s+([A-Z_]+)/gm)].map((m) => m[1]);
   const all = [...enumKinds, 'SITE_OUTAGE', 'SECURITY_POLICY_DRIFT_GROUP', 'NETWORK_MONITOR'];
   check('kinds: EVIDENCE_BY_KIND names every MonitorKind, SITE_OUTAGE, the drift group and NETWORK_MONITOR, and nothing else',
-    enumKinds.length === 20 && J([...all].sort()) === J(Object.keys(EV.EVIDENCE_BY_KIND).sort()), J(all));
+    enumKinds.length === 21 /* 0.326: WINDOWS_SUPPORT */ && J([...all].sort()) === J(Object.keys(EV.EVIDENCE_BY_KIND).sort()), J(all));
   check('kinds: every evaluator kind was raised here', enumKinds.every((k) => kinds.has(k)), J(enumKinds.filter((k) => !kinds.has(k))));
   const mon = src('monitoring/monitoring.service.ts'), net = src('network-monitors/network-monitors.service.ts');
   for (const k of ['SITE_OUTAGE', 'SECURITY_POLICY_DRIFT_GROUP']) check(`kind ${k}: the sweep writes its evidence`, mon.includes(`metric: '${EV.EVIDENCE_BY_KIND[k].metric}'`) && mon.includes(`source: '${EV.EVIDENCE_BY_KIND[k].source}'`));

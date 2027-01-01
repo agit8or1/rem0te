@@ -14,6 +14,19 @@ import { checkInWords, transportWords } from '@/lib/remote-health';
 import { BILLING_EXCLUSION_LABEL, INVENTORY_STATE_LABEL, INVENTORY_STATE_TONE, RETIRED_REASON_LABEL, type BillingExclusion, type RetiredReason } from '@/lib/inventory-state';
 import type { DeviceRow, SortKey } from './types';
 
+/**
+ * 0.326 (§352): Windows support as the server decided it (os-support-fleet.ts).
+ * Only ended and ending are drawn; supported, unknown and not assessed draw
+ * nothing, so unknown never reads as a problem or as fine.
+ */
+export function OsSupportBadge({ s }: { s: DeviceRow['osSupport'] }) {
+  if (!s || (s.state !== 'ended' && s.state !== 'ending')) return null;
+  return (
+    <StatusBadge tone={s.state === 'ended' ? 'critical' : 'warning'} label={s.state === 'ended' ? 'Windows out of support' : 'Support ending soon'}
+      title={s.detail} data-testid="os-support-badge" data-state={s.state} />
+  );
+}
+
 /** "3 min ago" — every metric on the list says how old it is. */
 export function ago(iso: string | null | undefined, now: number): string {
   if (!iso) return 'never';
@@ -161,9 +174,12 @@ export const COLUMNS: ColumnDef[] = [
   {
     id: 'os', label: 'OS', defaultOn: true, sort: 'os', hideBelow: 'os',
     cell: (r) => (
-      <span className="flex items-center gap-1.5" title={r.os ?? r.platform ?? 'Unknown'}>
-        <OsIcon platform={r.platform ?? r.os} />
-        <span className="truncate max-w-[8rem] text-xs text-muted-foreground">{(r.os ?? r.platform ?? 'Unknown').replace(/^Microsoft\s+/i, '')}</span>
+      <span className="flex flex-col items-start gap-0.5">
+        <span className="flex items-center gap-1.5" title={r.os ?? r.platform ?? 'Unknown'}>
+          <OsIcon platform={r.platform ?? r.os} />
+          <span className="truncate max-w-[8rem] text-xs text-muted-foreground">{(r.os ?? r.platform ?? 'Unknown').replace(/^Microsoft\s+/i, '')}</span>
+        </span>
+        <OsSupportBadge s={r.osSupport} />
       </span>
     ),
   },

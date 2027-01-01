@@ -67,6 +67,7 @@ function readUrl(search: string): { filters: DeviceFilters; sort: SortKey; dir: 
         mine: pick('mine', ['', 'favorite', 'recent'] as const, ''),
         inventory: pick('inventory', ['', 'active', 'offline', 'stale', 'retired', 'pending'] as const, ''),
         exclusion: pick('exclusion', ['', 'any', 'none', 'lab', 'spare', 'customer_owned_unmanaged', 'other'] as const, ''),
+        osSupport: pick('osSupport', ['', 'ended', 'ending'] as const, ''),
         // 0.174: a report figure's link (lib/report-drilldowns.ts); an unknown value is dropped, never repaired.
         drill: isDrill(q.get('drill')) ? (q.get('drill') as string) : '',
         drillDays: isDrill(q.get('drill')) && drillTakesDays(q.get('drill') as Drill) && isDrillDays(Number(q.get('drillDays')), q.get('drill') as Drill) ? String(Number(q.get('drillDays'))) : '',
@@ -382,7 +383,7 @@ export function DeviceList() {
       toast({ title: 'Rule group not created', description: await refusalMessage(e, 'The group could not be created.'), variant: 'destructive' });
     }
   }
-  const MORE_KEYS = ['platform', 'windowsRole', 'deviceClass', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'inventory', 'exclusion'] as const;
+  const MORE_KEYS = ['platform', 'windowsRole', 'deviceClass', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'inventory', 'exclusion', 'osSupport'] as const;
   const builtin = matchBuiltin(filters);
   const builtins = BUILTIN_VIEWS.filter((v) => !v.needsAlerts || alertsVisible);
   const viewLabel = activeView ? activeView.name : builtin ? builtin.label : 'Views';
@@ -841,6 +842,17 @@ export function DeviceList() {
                   <SelectItem value="expired">Expired</SelectItem><SelectItem value="d30">Ends within 30 days</SelectItem>
                   <SelectItem value="d60">Ends within 60 days</SelectItem><SelectItem value="d90">Ends within 90 days</SelectItem>
                   <SelectItem value="active">Still running</SelectItem><SelectItem value="unknown">No date stored</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+            {/* 0.326 (§352): Windows support, decided by the server from the end-of-servicing table. */}
+            <label className="space-y-1"><span className="text-xs text-muted-foreground">Windows support</span>
+              <Select value={moreDraft.osSupport || ALL} onValueChange={(v) => setMoreDraft((d) => ({ ...d, osSupport: (v === ALL ? '' : v) as DeviceFilters['osSupport'] }))}>
+                <SelectTrigger className="h-9" aria-label="Windows support" data-testid="filter-os-support"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>Any</SelectItem>
+                  <SelectItem value="ended">Out of support (no security updates)</SelectItem>
+                  <SelectItem value="ending">Support ends within 90 days</SelectItem>
                 </SelectContent>
               </Select>
             </label>

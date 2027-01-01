@@ -11,6 +11,7 @@ import { overviewCounts } from '../reports/fleet-sql';
 import { catalogEntry } from '../actions/catalog';
 import { restartPendingSentence } from '../common/platform';
 import { warrantyGap } from '../warranty/vendors';
+import { osSupportSql } from '../patching/os-support-sql';
 import { connectivityOf, HEARTBEAT_STALE_MS, type Connectivity } from '../common/connectivity';
 import {
   age, DASHBOARD_VIEWS, evidenceOf, narrowParams, narrowQueue, recordedAt, rankQueue, scopedHref, UNASSIGNED,
@@ -199,6 +200,18 @@ export class DashboardOverviewService {
     void causesRead.catch(() => undefined);
     // 0.179 (perf.dashboard-large): one statement classifies the computers once for every figure.
     const counts = visible ? await overviewCounts(this.prisma, ids, now) : null;
+    // 0.326 (§352, pm.os-support-fleet-warning): Windows whose support has ended or
+    // ends soon, among the same visible computers, by the device list's own
+    // osSupport filter SQL (osSupport()'s pairs), so the count and the list it
+    // links to agree. Unknown never counts.
+    const osSupportRows = visible && ids.length
+      ? await this.prisma.$queryRaw<{ ended: bigint | number; ending: bigint | number }[]>`
+          SELECT count(*) FILTER (WHERE ${osSupportSql('ended', now.getTime())}) AS ended,
+                 count(*) FILTER (WHERE ${osSupportSql('ending', now.getTime())}) AS ending
+            FROM "Endpoint" e JOIN "EndpointInventory" i ON i."endpointId" = e.id
+           WHERE e.id = ANY(${ids}::text[])`
+      : [];
+    const osSupportCounts = { ended: Number(osSupportRows[0]?.ended ?? 0), ending: Number(osSupportRows[0]?.ending ?? 0) };
     // The sites this person can see in the scope, for the site filter (named below), read beside everything after the figures.
     const sitesRead = (baseVisible
       ? this.prisma.endpoint.groupBy({ by: ['siteId', 'customerId'], where: { AND: [baseVisible, { siteId: { not: null } }] }, orderBy: [{ siteId: 'asc' }, { customerId: 'asc' }], take: 500 })
@@ -622,6 +635,8 @@ export class DashboardOverviewService {
         : null,
       restart: visible ? { devices: restart.length, list: restart.slice(0, 10) } : null,
       warranty: visible ? { ...warranty, total } : null,
+      // 0.326 (§352): drawn by the dashboard only when `ended` is above zero.
+      osSupport: visible ? osSupportCounts : null,
       patch: visible
         ? {
             definition: PATCH_COMPLIANCE_DEFINITION,
@@ -685,6 +700,7 @@ export class DashboardOverviewService {
         alerts: active ? (view === 'mine' ? scopedHref('/endpoints', scope, { ...nar, alerts: 'any' }) : scopedHref('/alerts', scope, { ...nar })) : null,
         restartPending: visible ? scopedHref('/endpoints', scope, { ...nar, restartPending: 'true' }) : null,
         patchCompliance: visible ? (narrowed ? scopedHref('/endpoints', scope, { ...nar, patches: 'pending' }) : scopedHref('/reports/patch-compliance', scope)) : null,
+        osSupport: visible ? scopedHref('/endpoints', scope, { ...nar, osSupport: 'ended' }) : null,
         warranty: visible ? (narrowed ? scopedHref('/endpoints', scope, { ...nar, warranty: 'd30' }) : scopedHref('/reports/warranty', scope)) : null,
         failedActions: jobVisible ? scopedHref('/automation/tasks', scope, { ...nar, state: 'problem' }) : null,
         approvals: jobVisible ? scopedHref('/automation/tasks', scope, { ...nar, state: 'approval' }) : null,

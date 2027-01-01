@@ -12755,4 +12755,42 @@ extension of the type the browser claimed. Proof: `unit-defensive-contracts.mjs`
 (CI) covers the redirect rule, the bounds and the sniff. The logo route has
 no behavioural test of its own (Platform Admin only).
 
+§352 (0.326) is out-of-support Windows across the fleet, the owner's
+request of 2027-01-01 ("add the out-of-support warning"). §233 showed it
+only on a computer's own Patches and Diagnostics tabs and in a patch
+policy's "nothing to install" sentence, so three of four production
+computers ran Windows with no security updates and nothing fleet-wide or
+notifying said so. **Unknown is never ended.** The device list's badge and
+`osSupport=ended|ending` filter, the dashboard's one-line count and the
+device header's chip all come from `fleetOsSupport`
+(`patching/os-support-fleet.ts`), which is osSupport() renamed: a build the
+table does not know, no caption or build, a table older than a year and a
+device that is not Windows never count. The filter's SQL
+(`patching/os-support-sql.ts`) matches a computer's trimmed build and its
+caption's channel against (build, channel) pairs that osSupport() itself
+puts in that state now (`supportPairs`), bound as two arrays, so the list
+and the count cannot disagree with the Patches tab. The filter is a closed
+value (400 otherwise), may be stored in a saved view and is refused in a rule
+group by name (`RULE_REFUSED`): a warning to act on never chooses what is
+managed. **Notified once.** WINDOWS_SUPPORT is a monitor kind (migration
+0420), opt-in like WARRANTY_EXPIRING: no code or migration creates one and
+it is not in RECOMMENDED. On the inventory cadence it raises one alert per
+computer for one cause: `ended`, `behind` (below) or `ending`, in that order.
+Titles carry dates, never a day count. The sweep leaves an open alert alone
+while its cause and title are the same. A changed cause (ending to ended)
+resolves it and raises the new one, which is notified once. Unknown clears.
+Every ended text says Extended Security Updates cannot be seen from here and
+gives the fix. **A missed monthly update** (`behind`, and the Patch status
+card's Monthly updates row) comes only from the Security Update Guide months
+the msrc feed already stores (`VulnMsrcFix`, `VulnMsrcDoc`; §135) and the
+revision the agent reports: a fix for the computer's build and family
+released more than 45 days ago (30 to 180 on the monitor) above its revision.
+The feed off or not fresh, an agent before 0.143, no revision, an inventory
+older than 36 hours or a build no stored month covers is unknown with its
+reason, never current. `patchPosture.history` is never read. The revision's
+own history is not stored, so nothing claims how long it stood still. §288's
+pinned count of monitor kinds is 21 from here, with WINDOWS_SUPPORT's
+evidence entry. Proof: `unit-os-support-fleet.mjs` (CI) and
+`e2e-os-support.mjs` (run-e2e.sh) on a scratch database.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

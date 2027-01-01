@@ -24,6 +24,8 @@ client, usually most of them).
 And **Windows updates pending on a device**. Those belong to the machine, not to this
 platform. Rem0te reports them ([inventory.md](inventory.md)) and installs them only
 through approved update deployments and patch policies ([staged-patching.md](staged-patching.md)).
+A device whose Windows no longer receives security updates is marked across the fleet and can raise an alert
+(0.326; same page).
 
 ![Updates](screenshots/updates-light.png)
 

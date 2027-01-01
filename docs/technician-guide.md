@@ -301,7 +301,9 @@ sorted on; the list says so at the bottom.
   edition — only "Windows NT 10.0…", shared by Windows 11 24H2 and Server 2025,
   or nothing — is in neither, never guessed), **device type** (0.301:
   workstation, server, domain controller, hypervisor, backup server, RMM host
-  or unclassified; a rule group may use it), OS name contains, tag (exact),
+  or unclassified; a rule group may use it), **Windows support** (0.326: out of
+  support, or ending within 90 days, decided by the server; a *Windows out of
+  support* badge marks those rows), OS name contains, tag (exact),
   update state (pending, none pending, scan stale, never scanned, and from 0.89
   *security or critical updates pending*, which only a signed agent's scan
   records), a RustDesk version range (compared numerically — 1.10 is above

@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.325.10",
+  "version": "0.326.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 809,
+    "items": 811,
     "development": 86,
     "testing": 45,
     "readiness": 6
   },
-  "tracked": 900,
-  "futureItems": 91,
-  "grades": 830,
+  "tracked": 903,
+  "futureItems": 92,
+  "grades": 832,
   "levels": {
     "implementation": {
-      "complete": 699,
+      "complete": 701,
       "substantial": 24,
       "partial": 10,
       "early": 2,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 637,
+      "automated": 639,
       "none": 126
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 763
+      "none": 765
     }
   },
   "builtUntested": [
@@ -455,6 +455,8 @@
     "sec.file-transfer-end-audit-atomic",
     "sec.terminal-end-audit-atomic",
     "pm.os-servicing-visible",
+    "pm.os-support-fleet-warning",
+    "pm.quality-update-staleness",
     "ra.session-recording",
     "rec.windows-capture",
     "rec.recording-notice",
@@ -1109,6 +1111,10 @@
       "reason": "Refactoring legacy functions is not this release's work; the weekly run only stops the counts rising (quality.complexity-baseline)."
     },
     {
+      "id": "pm.quality-update-fleet-view",
+      "reason": "Optional enhancement: the WINDOWS_SUPPORT monitor and the Patch status card already surface a missed monthly update; a list filter would need the stored guide rows joined into the list's derived SQL."
+    },
+    {
       "id": "rec.h264-media-foundation",
       "reason": "The owner's brief (2026-12-22) makes H.264 a later item: phase 1 is timed JPEG frames with Go's standard library and no new dependency (no ffmpeg)."
     },
@@ -1271,7 +1277,7 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 133,
+      "items": 135,
       "development": 81,
       "testing": 41,
       "readiness": 1
@@ -5693,6 +5699,27 @@
       "development": 100,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "pm.os-support-fleet-warning",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.quality-update-staleness",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.quality-update-fleet-view",
+      "area": "patch-management",
+      "scope": "future"
     },
     {
       "id": "ra.session-recording",

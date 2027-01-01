@@ -56,7 +56,7 @@ const v = (o) => RA.rotationAlertVerdict(inp(o));
 // ── The kind ────────────────────────────────────────────────────────────────
 {
   // 0.239: DISK_FORECAST (§235) follows it; CREDENTIAL_ROTATION stays at index 18, right after SECURITY_POLICY_DRIFT.
-  check('kind: CREDENTIAL_ROTATION comes right after SECURITY_POLICY_DRIFT, and only 0.239\'s DISK_FORECAST after it', E.MONITOR_KINDS[18] === 'CREDENTIAL_ROTATION' && E.MONITOR_KINDS[17] === 'SECURITY_POLICY_DRIFT' && E.MONITOR_KINDS.length === 20 && E.MONITOR_KINDS[19] === 'DISK_FORECAST');
+  check('kind: CREDENTIAL_ROTATION comes right after SECURITY_POLICY_DRIFT, and only 0.239\'s DISK_FORECAST after it', E.MONITOR_KINDS[18] === 'CREDENTIAL_ROTATION' && E.MONITOR_KINDS[17] === 'SECURITY_POLICY_DRIFT' && E.MONITOR_KINDS.length === 21 /* 0.326: WINDOWS_SUPPORT last */ && E.MONITOR_KINDS[19] === 'DISK_FORECAST');
   check('kind: opt-in — no RECOMMENDED monitor has it', !E.RECOMMENDED.some((r) => r.kind === 'CREDENTIAL_ROTATION'));
   check('kind: its own set, exactly it; the security and backup sets unchanged', j([...E.ROTATION_KINDS]) === j(['CREDENTIAL_ROTATION']) && j([...E.SECURITY_KINDS]) === j(['SECURITY_POLICY_DRIFT']) && !E.BACKUP_KINDS.has('CREDENTIAL_ROTATION'));
   const def = E.parseParams('CREDENTIAL_ROTATION', {});

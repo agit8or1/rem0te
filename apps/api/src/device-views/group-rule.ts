@@ -41,6 +41,8 @@ export const RULE_REFUSED: Partial<Record<ListFilterKey, string>> = {
   groupId: 'a rule cannot refer to another group',
   status: 'archived computers are governed by the list’s own Archived filter, not by the rule',
   mine: 'favourites and recent devices are one person’s; a rule group is the same for everyone who reads it',
+  // 0.326 (§352): a warning to act on, moving with the calendar and the end-of-servicing table, not a way to choose what is managed.
+  osSupport: 'the Windows support state is a warning to act on, not a way to choose what is managed, and it moves with the calendar; use the list filter',
   // 0.279 (§286): group membership drives policies, patching and actions; billing facts never change management.
   inventory: 'the inventory state is a billing-relevant fact (retired computers are archived ones) and never selects what is managed; use the list filter',
   exclusion: 'a billing exclusion never changes management, and a group decides policies, patching and actions; use the list filter',
