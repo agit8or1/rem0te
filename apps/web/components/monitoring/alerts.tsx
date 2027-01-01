@@ -147,6 +147,8 @@ const INVESTIGATE: Record<string, { tab: string; label: string }> = {
   CREDENTIAL_ROTATION: { tab: 'diagnostics', label: 'Diagnostics (Rotate credential)' },
   // 0.239: the volume's history and its forecast.
   DISK_FORECAST: { tab: 'performance', label: 'Performance (disk forecast)' },
+  // 0.326 (§352): the Patch status card's Windows support and Monthly updates rows.
+  WINDOWS_SUPPORT: { tab: 'patches', label: 'Patches (Windows support)' },
 };
 
 const STATUS_WORD: Record<string, string> = {

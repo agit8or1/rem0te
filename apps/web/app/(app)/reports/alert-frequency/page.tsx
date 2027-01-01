@@ -42,6 +42,7 @@ const KIND: Record<string, string> = {
   SECURITY_POLICY_DRIFT: 'Security policy drift',
   CREDENTIAL_ROTATION: 'Credential rotation',
   DISK_FORECAST: 'Disk forecast',
+  WINDOWS_SUPPORT: 'Windows support',
 };
 const head = ['Raised', 'Critical', 'Warning', 'Info', 'Open', 'Resolved', 'Median to resolve', 'Longest'];
 const cells = (g: Summary) => [g.raised, g.critical, g.warning, g.info, g.open, g.resolved, duration(g.medianResolveMinutes), duration(g.longestResolveMinutes)];

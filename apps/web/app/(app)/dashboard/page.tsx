@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
-  AlertOctagon, ArrowRight, BadgeCheck, CheckCircle2, ChevronRight, Hourglass, LayoutGrid, MapPin, Monitor, PlayCircle,
+  AlertOctagon, AlertTriangle, ArrowRight, BadgeCheck, CheckCircle2, ChevronRight, Hourglass, LayoutGrid, MapPin, Monitor, PlayCircle,
   RotateCcw, ShieldCheck, Siren, Wrench, X, XCircle,
 } from 'lucide-react';
 import { api, businessesApi } from '@/lib/api-client';
@@ -77,7 +77,7 @@ type Biz = { id: string; name: string } | null;
 type Dev = { id: string; name: string } | null;
 interface QueueItem extends RowFacts { key: string; kind: string; severity: 'critical' | 'warning' | 'info'; title: string; reason: string; business: Biz; device: Dev; since: string; href: string; rank: number }
 /** 0.165 (ux.queue-links): every KPI and "View all" target, keeping the dashboard's scope; null when the section is not this person's. */
-type Links = Partial<Record<'devices' | 'criticalAlerts' | 'alerts' | 'restartPending' | 'patchCompliance' | 'warranty' | 'failedActions' | 'approvals' | 'inProgress' | 'sessions' | 'activity' | 'queueAll', string | null>>;
+type Links = Partial<Record<'devices' | 'criticalAlerts' | 'alerts' | 'restartPending' | 'patchCompliance' | 'warranty' | 'osSupport' | 'failedActions' | 'approvals' | 'inProgress' | 'sessions' | 'activity' | 'queueAll', string | null>>;
 interface Overview {
   generatedAt: string;
   scope: 'business' | 'platform';
@@ -86,6 +86,8 @@ interface Overview {
   alerts: null | { open: number; acknowledged: number; critical: number; warning: number; info: number; criticalOpen: number; suppressed: number; outages: { id: string; title: string; state: string; suppressed: boolean; site: { id: string; name: string } | null; business: Biz; devices: number; since: string }[] };
   /** 0.56: hardware warranty, from the stored end dates. */
   warranty?: null | { expired: number; within30: number; within90: number; unknown: number; total: number; /** 0.61: unknown, but a lookup not switched on (or refused its credential) could answer. */ unknownFixable?: number };
+  /** 0.326 (§352): visible Windows devices whose support has ended or ends within 90 days (the server's osSupport()); null without devices. */
+  osSupport?: null | { ended: number; ending: number };
   restart: null | { devices: number; list: { device: { id: string; name: string }; business: Biz; source: 'scan' | 'alert'; evidenceAt: string | null; stale: boolean }[] };
   patch: null | { definition: string; staleAfterHours: number; total: number; fresh: number; upToDate: number; needsUpdates: number; stale: number; noScan: number; newestScanAt: string | null; oldestFreshScanAt: string | null; compliancePercent: number | null; coveragePercent: number | null };
   actions: null | { awaitingApproval: number; failed: number; uncertain: number; inFlight: { id: string; title: string; status: string; targets: number; createdAt: string; dispatchedAt: string | null; business: Biz; device: Dev; href: string }[] };
@@ -417,6 +419,15 @@ function Dashboard() {
           <PanelPicker layout={prefs.dashboardLayout} role={role} shown={shown}
             onLayout={(l) => setPrefs({ dashboardLayout: l, ...(l === 'custom' ? { dashboardPanels: shown } : {}) })} onPanel={setPicker} />
           {isPlatformAdmin && <StandardAgentNotice compact />}
+          {/* 0.326 (§352): drawn only when a visible device runs Windows out of support; one line, so the fitted layout keeps its rows. */}
+          {!!d.osSupport?.ended && (
+            <Link href={d.links?.osSupport ?? withBiz('/endpoints?osSupport=ended', scope)} data-testid="dashboard-os-support"
+              className="inline-flex items-center gap-1 text-status-critical underline"
+              title={`Windows Update offers these devices no security updates. Upgrade them to a supported Windows release, or enrol them in Extended Security Updates where Microsoft offers them.${d.osSupport.ending ? ` ${d.osSupport.ending} more ${d.osSupport.ending === 1 ? 'device stops' : 'devices stop'} receiving them within 90 days.` : ''}`}>
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+              {d.osSupport.ended} {d.osSupport.ended === 1 ? 'device runs' : 'devices run'} Windows out of support
+            </Link>
+          )}
           {isPlatformAdmin && (
             <Link href="/admin/status" className="inline-flex items-center gap-1 hover:text-foreground" title="Server health (CPU, memory, disk, relay) is on System status">
               Server health <ArrowRight className="h-3 w-3" aria-hidden="true" />

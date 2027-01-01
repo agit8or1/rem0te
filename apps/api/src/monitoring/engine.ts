@@ -17,6 +17,7 @@ import { drillVerdict, failedVerdict, lastSuccessAt, newestRestorableAt, rpoVerd
 import { DRIFT_GROUP, DRIFT_GROUP_MINUTES, DRIFT_HOURS, driftAlertVerdict, driftGrouping, type DriftAlertVerdict } from './drift-alerts';
 import { ROTATION_ALERT_HOURS, rotationAlertVerdict, type RotationAlertInput, type RotationAlertVerdict } from './rotation-alerts';
 import { FORECAST_ALERT_DAYS, forecastAlertVerdict, type ForecastAlertVerdict } from './forecast-alerts';
+import { fleetOsSupport, qualityUpdateLag, QUALITY_LAG_BOUNDS, QUALITY_LAG_DAYS, SUPPORT_FIX, type QualityFix, type QualityInput } from '../patching/os-support-fleet';
 import { FORECAST, forecastDisk, type ForecastPoint } from '../metrics/disk-forecast';
 import { covers, isReadOnlyVolume, MOUNT_INPUT, mountParam, mountSuffix, volumeOf } from './volume-keys';
 import { evidence, type AlertEvidence } from './evidence';
@@ -36,6 +37,8 @@ export const MONITOR_KINDS = [
   'CREDENTIAL_ROTATION',
   // 0.239: a fixed drive forecast to fill within N days, from its stored volume history (metrics/disk-forecast.ts), opt-in, never recommended. See FORECAST_KINDS.
   'DISK_FORECAST',
+  // 0.326: Windows out of support, ending soon, or missing a monthly update (patching/os-support-fleet.ts), opt-in, never recommended. See SUPPORT_KINDS.
+  'WINDOWS_SUPPORT',
 ] as const;
 export type MonitorKind = (typeof MONITOR_KINDS)[number];
 export const SEVERITIES = ['INFO', 'WARNING', 'CRITICAL'] as const;
@@ -180,6 +183,15 @@ export const PARAMS: Record<MonitorKind, z.ZodTypeAny> = {
     exceptDrives: z.array(z.string().regex(DRIVE_INPUT, 'a drive letter, e.g. C or C:').transform(driveOf)).max(26).default([]),
     mounts: mountList().default([]),
     exceptMounts: mountList().default([]),
+  }).strict(),
+  // 0.326 (§352, pm.os-support-fleet-warning): opt-in, never in RECOMMENDED. See evaluateWindowsSupport.
+  // `daysBefore`: also alert this many days before support ends (0 = only
+  // once it has ended). `behindDays`: alert when the Security Update Guide's
+  // stored months list a fix released more than this many days ago that the
+  // computer's revision lacks (0 = off; otherwise 30–180).
+  WINDOWS_SUPPORT: z.object({
+    daysBefore: ints(0, 365).default(90),
+    behindDays: ints(0, QUALITY_LAG_BOUNDS.max).refine((d) => d === 0 || d >= QUALITY_LAG_BOUNDS.min, `behindDays is 0 (off) or ${QUALITY_LAG_BOUNDS.min}-${QUALITY_LAG_BOUNDS.max}`).default(QUALITY_LAG_DAYS),
   }).strict(),
 };
 
@@ -788,6 +800,68 @@ export function evaluateForecast(
     if (out.length >= MAX_DRIVES) break;
   }
   return { verdict: 'drives', drives: out };
+}
+
+/**
+ * WINDOWS_SUPPORT (0.326, §352; pm.os-support-fleet-warning,
+ * pm.quality-update-staleness): opt-in (no code or migration creates one, and
+ * it is not in RECOMMENDED, whose set is pinned). One alert per computer,
+ * for one cause at a time, most serious first:
+ *
+ *   ended    osSupport() says the build stopped receiving security updates;
+ *   behind   (behindDays > 0) the msrc feed's stored months list a fix
+ *            released more than behindDays ago above the reported revision
+ *            (qualityUpdateLag); the feed off or not fresh is never behind;
+ *   ending   support ends within daysBefore days (0 = off).
+ *
+ * Stateless, from stored facts: the inventory caption, build and revision,
+ * the end-of-servicing table in the code, and the stored guide rows. Unknown
+ * is never ended or behind, so it clears (an open alert resolves saying the
+ * state can no longer be judged). The title carries dates, never a day count,
+ * so it does not change from one sweep to the next; `cause` is in the detail,
+ * and the sweep resolves and re-raises when it changes (ending → ended), so
+ * that change is notified once and nothing else is.
+ */
+export const SUPPORT_KINDS: ReadonlySet<MonitorKind> = new Set(['WINDOWS_SUPPORT']);
+export type SupportCause = 'ended' | 'behind' | 'ending';
+
+export function evaluateWindowsSupport(
+  rule: RuleLike, facts: QualityInput, name: string, fixes: readonly QualityFix[], feed: 'off' | 'empty' | 'fresh' | 'stale', st: MonitorStateLike, now: Date,
+): Verdict {
+  if (rule.kind !== 'WINDOWS_SUPPORT') return { verdict: 'skip', reason: 'not a Windows support rule' };
+  const p = parseParams(rule.kind, rule.params);
+  if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
+  const P = p.params as { daysBefore: number; behindDays: number };
+  const t = now.getTime();
+  const observedAt = facts.inventoryAt ?? t;
+  const sup = fleetOsSupport({ platform: facts.platform, osCaption: facts.osCaption, osBuild: facts.osBuild, inventoryAt: facts.inventoryAt === null ? null : new Date(facts.inventoryAt) }, t);
+  const daysLeft = sup.endsOn ? Math.floor((new Date(`${sup.endsOn}T00:00:00Z`).getTime() - t) / 86_400_000) : null;
+  const supportEv = evidence({ metric: 'windows.servicing_days', value: daysLeft, threshold: P.daysBefore, unit: 'days', subject: 'end of support', observedAt, source: 'inventory', now });
+  const ok: Verdict = { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true, evidence: supportEv };
+  const breach = (cause: SupportCause, title: string, detail: Record<string, unknown>): Verdict => ({
+    verdict: 'breach', title, detail: { cause, build: sup.build, endsOn: sup.endsOn, ...detail },
+    state: { ...st, breachCount: 1, okCount: 0, breachSince: st.breachSince ?? now },
+  });
+  if (sup.state === 'ended') {
+    return breach('ended', `${name}: Windows no longer receives security updates (ended ${sup.endsOn})`, {
+      supportDetail: sup.detail, fix: SUPPORT_FIX, evidence: supportEv,
+    });
+  }
+  if (P.behindDays > 0) {
+    const lag = qualityUpdateLag(facts, fixes, feed, t, { afterDays: P.behindDays });
+    if (lag.state === 'behind' && lag.missing) {
+      return breach('behind', `${name}: missing the monthly Windows update released ${lag.missing.releasedAt}`, {
+        revision: lag.revision, missing: lag.missing, behindDays: P.behindDays, supportDetail: lag.detail,
+        evidence: evidence({ metric: 'windows.servicing_days', value: lag.days, threshold: P.behindDays, unit: 'days', subject: 'monthly update', observedAt, source: 'inventory', now }),
+      });
+    }
+  }
+  if (P.daysBefore > 0 && (sup.state === 'ending' || sup.state === 'supported') && daysLeft !== null && daysLeft >= 0 && daysLeft < P.daysBefore) {
+    return breach('ending', `${name}: Windows stops receiving security updates on ${sup.endsOn}`, {
+      supportDetail: sup.detail, fix: 'Plan the upgrade to a supported Windows release before then.', daysBefore: P.daysBefore, evidence: supportEv,
+    });
+  }
+  return ok;
 }
 
 /**

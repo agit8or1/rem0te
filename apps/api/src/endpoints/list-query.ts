@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { BILLING_EXCLUSIONS, INVENTORY_STATES, type BillingExclusion, type InventoryState } from '../common/inventory-state';
+import { OS_SUPPORT_FILTERS, type OsSupportFilter } from '../patching/os-support-fleet';
 import { drillDaysDefault, drillDaysFor, drillTakesEntry, ENTRY_ID_RE, isDrill, isDrillDays, type Drill } from '../reports/drilldowns';
 
 /**
@@ -114,6 +115,12 @@ export interface ListQuery {
   /** 0.279 (§286): by billing exclusion (EXCLUSION_FILTERS; `any` = anything but none). */
   exclusion?: 'any' | BillingExclusion;
   /**
+   * 0.326 (§352): Windows whose support has ended, or ends within the
+   * warning window, by osSupport() (patching/os-support-fleet.ts). Unknown
+   * never matches. Never part of a rule (RULE_REFUSED).
+   */
+  osSupport?: OsSupportFilter;
+  /**
    * Set by EndpointListService only, never parsed from a request: the
    * inventory stale threshold in force (Settings), in milliseconds.
    */
@@ -174,7 +181,7 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[], name: string
 export const LIST_FILTER_KEYS = [
   'search', 'businessId', 'siteId', 'online', 'alerts', 'restartPending', 'agent', 'status', 'groupId',
   'platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty',
-  'windowsRole', 'mine', 'inventory', 'exclusion', 'deviceClass',
+  'windowsRole', 'mine', 'inventory', 'exclusion', 'deviceClass', 'osSupport',
 ] as const;
 export type ListFilterKey = (typeof LIST_FILTER_KEYS)[number];
 /** The filter half of a ListQuery (no sort, page or internal fields). */
@@ -230,6 +237,7 @@ export function parseListFilters(q: Record<string, unknown>): ListFilters {
     mine: oneOf(q.mine, MINE, 'mine'),
     inventory,
     exclusion: oneOf(q.exclusion, EXCLUSION_FILTERS, 'exclusion'),
+    osSupport: oneOf(q.osSupport, OS_SUPPORT_FILTERS, 'osSupport'),
   };
 }
 

@@ -23459,7 +23459,8 @@ function literalDispatch(source, paths) {
   const kinds = [...((schema.match(/enum MonitorKind \{([\s\S]*?)\}/) ?? [])[1] ?? '').matchAll(/^\s+([A-Z_]+)/gm)].map((m) => m[1]);
   const listed = [...((evs.match(/export const EVIDENCE_BY_KIND[\s\S]*?Object\.freeze\(\{([\s\S]*?)\}\);/) ?? [])[1] ?? '').matchAll(/^\s+([A-Z_]+): \{ metric: '([a-z0-9_.]+)'/gm)];
   check('§288: every MonitorKind, SITE_OUTAGE, the drift group and NETWORK_MONITOR has its evidence entry; units are P26\'s exactly',
-    kinds.length === 20 && JSON.stringify([...kinds, 'SITE_OUTAGE', 'SECURITY_POLICY_DRIFT_GROUP', 'NETWORK_MONITOR'].sort()) === JSON.stringify(listed.map((m) => m[1]).sort())
+    // 0.326 (§352): WINDOWS_SUPPORT is the twenty-first kind, with its entry.
+    kinds.length === 21 && JSON.stringify([...kinds, 'SITE_OUTAGE', 'SECURITY_POLICY_DRIFT_GROUP', 'NETWORK_MONITOR'].sort()) === JSON.stringify(listed.map((m) => m[1]).sort())
       && /export const EVIDENCE_UNITS = \['percent', 'bytes', 'gigabytes', 'days', 'hours', 'minutes', 'count', 'ms', 'state'\] as const;/.test(evs)
       && listed.every((m) => eng.includes(`metric: '${m[2]}'`) || mon.includes(`metric: '${m[2]}'`) || net.includes(`metric: '${m[2]}'`)),
     `evidence.ts EVIDENCE_BY_KIND: ${listed.map((m) => m[1]).join(', ')}`);
@@ -26173,6 +26174,53 @@ function literalDispatch(source, paths) {
     md.includes('§351 (0.325)') && /§351 errors and logs/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
     'docs / unit-defensive-contracts.mjs');
   console.log('\n§351 Errors and logs carry no query string and one line per entry; downloads and uploads are bounded and judged by their bytes (0.325)');
+}
+
+{
+  // §352 (0.326): out-of-support Windows across the fleet, and the monitor that says so once.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const fl = read('apps/api/src/patching/os-support-fleet.ts');
+  const sq = read('apps/api/src/patching/os-support-sql.ts');
+  const listSvc = read('apps/api/src/endpoints/endpoint-list.service.ts');
+  const ov = read('apps/api/src/dashboard/overview.service.ts');
+  const eng = read('apps/api/src/monitoring/engine.ts');
+  const mon = read('apps/api/src/monitoring/monitoring.service.ts');
+  check('§352: Unknown is never ended: the fleet state is osSupport()\'s, the filter\'s pairs are enumerated through osSupport() over the table, and the SQL matches only those pairs on a Windows platform',
+    /const s = osSupport\(f\.osCaption, f\.osBuild, f\.inventoryAt \? f\.inventoryAt\.toISOString\(\) : null, now\);/.test(fl)
+      && /const state: FleetSupportState = s\.state === 'critical' \? 'ended' : s\.state === 'warning' \? 'ending' : s\.state === 'healthy' \? 'supported' : 'unknown';/.test(fl)
+      && /if \(!isWindowsPlatform\(f\.platform\)\) return \{ state: 'not_assessed'/.test(fl)
+      && /for \(const build of Object\.keys\(OS_SUPPORT\)\) \{\s*for \(const ch of CHANNELS\) \{\s*const s = osSupport\(CHANNEL_CAPTION\[ch\], build, null, now\);/.test(fl)
+      && /e\.platform ILIKE 'win%' AND btrim\(i\."osCaption"\) <> '' AND EXISTS \(/.test(sq) && /FROM unnest\(\$\{builds\}::text\[\], \$\{channels\}::text\[\]\) AS p\(b, ch\)/.test(sq)
+      && !/\$queryRawUnsafe|\$executeRawUnsafe/.test(strip(sq) + strip(fl)),
+    'patching/os-support-fleet.ts / os-support-sql.ts');
+  check('§352: the list filter, the dashboard count and the row badge all read the same rule; the filter is a closed value and never a rule group\'s',
+    /if \(f\.osSupport\) out\.push\(Prisma\.sql`\$\{osSupportSql\(f\.osSupport, Date\.now\(\)\)\}`\);/.test(listSvc)
+      && /osSupport: \(\(\{ state, endsOn, detail \}\) => \(\{ state, endsOn, detail \}\)\)\(fleetOsSupport\(/.test(listSvc)
+      && /count\(\*\) FILTER \(WHERE \$\{osSupportSql\('ended', now\.getTime\(\)\)\}\) AS ended/.test(ov) && /WHERE e\.id = ANY\(\$\{ids\}::text\[\]\)`/.test(ov)
+      && /osSupport: oneOf\(q\.osSupport, OS_SUPPORT_FILTERS, 'osSupport'\),/.test(read('apps/api/src/endpoints/list-query.ts'))
+      && /\n  osSupport: '[^']+',\n/.test(read('apps/api/src/device-views/group-rule.ts')),
+    'endpoint-list.service.ts / overview.service.ts / list-query.ts / group-rule.ts');
+  const ev = eng.slice(eng.indexOf('export function evaluateWindowsSupport('), eng.indexOf('export function silentFor('));
+  const ss = mon.slice(mon.indexOf('private async evaluateSupportRules('), mon.indexOf('private async evaluateBackupRules('));
+  check('§352: WINDOWS_SUPPORT is opt-in, titled with dates only, says Extended Security Updates cannot be seen and gives the fix, and is notified once: an open alert with the same cause and title is left alone, a changed cause resolves and re-raises',
+    !/kind: 'WINDOWS_SUPPORT'/.test(eng.slice(eng.indexOf('export const RECOMMENDED'), eng.indexOf('export const RECOMMENDED_KEYS')))
+      && walk('apps/api/prisma/migrations').every((f) => !/INSERT INTO "MonitorRule"[\s\S]*WINDOWS_SUPPORT/.test(read(f)))
+      && /Windows no longer receives security updates \(ended \$\{sup\.endsOn\}\)`/.test(ev) && !/daysLeft\}|lag\.days\}/.test(ev.replace(/value: (daysLeft|lag\.days)/g, ''))
+      && /export const SUPPORT_FIX = 'Upgrade it to a supported Windows release, or enrol it in Extended Security Updates where Microsoft offers them\.';/.test(fl)
+      && /stopped receiving security updates on \$\{ends\}, unless this device has Extended Security Updates, which cannot be seen from here\./.test(read('apps/api/src/diagnostics-catalog/interpret.ts'))
+      && /if \(was && wasCause !== v\.detail\.cause\) await this\.resolveOpen\(dk, null,/.test(ss) && /else if \(was && was\.title === v\.title\.slice\(0, 300\)\) continue;/.test(ss)
+      && /await this\.raise\(ep, r, v\.title, v\.detail, now, false, dk\);/.test(ss)
+      && !/\.(create|update|upsert|delete)(Many)?\(/.test(ss.replace(/this\.prisma\.endpoint\.findMany|this\.raise|this\.resolveOpen/g, '')),
+    'engine.ts evaluateWindowsSupport / monitoring.service.ts evaluateSupportRules');
+  const qf = read('apps/api/src/patching/quality-fixes.ts');
+  check('§352: a missed monthly update is judged only from stored guide rows and the reported revision, never from patchPosture.history; the feed off or not fresh is unknown, never current',
+    /if \(feed === 'off'\) return unknown\('feed_off'\);\s*if \(feed !== 'fresh'\) return unknown\('feed_not_fresh'\);/.test(fl)
+      && !/patchPosture|history/.test(strip(fl).replace(/patchPosture\.history is never read/g, '')) && !/patchPosture/.test(strip(qf))
+      && !/fetch\(|https?:\/\//.test(strip(qf) + strip(fl)) && /if \(!ids\.length \|\| feed === 'off'\) return out;/.test(qf),
+    'os-support-fleet.ts qualityUpdateLag / quality-fixes.ts');
+  const md = read('docs/security-invariants.md');
+  check('§352: the unit proves it; the paragraph is there', md.includes('§352 (0.326)') && /Unknown is never ended/.test(read('apps/api/scripts/unit-os-support-fleet.mjs')), 'docs / unit-os-support-fleet.mjs');
+  console.log('\n§352 Out-of-support Windows is decided by osSupport() alone, Unknown never counts, and the monitor notifies once per cause (0.326)');
 }
 
 if (failures.length > 0) {

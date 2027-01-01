@@ -8337,6 +8337,49 @@
       "note": "Found 2026-12-20 asking why Windows updates were not being applied: a production patch policy recorded 'Windows Update offers the 2 ready computer(s) nothing this policy installs' every Saturday, correctly, because one computer ran Windows 11 21H2 Pro (build 22000, out of servicing 2023-10-10) and the other Windows 10 22H2 at its October 2025 build with no Extended Security Updates arriving; Windows Update offered them only definitions, MSRT and drivers. Diagnostics' end-of-servicing table knew both had ended; patching never asked. 0.237 (\u00a7233): both 'nothing to install' paths name the out-of-servicing computers with the date and the fix and list them in lastProposal.outOfServicing; GET /endpoints/:id/patches returns osSupport and the Patch status card shows a Windows support row and sentence. Same osSupport() as Diagnostics; Unknown never counts as ended. Evidence: unit-os-servicing 18/0; e2e-patch-policies 154/0 on a scratch database, its new section failing 5 checks against 0.236's code. Readiness none until deployed."
     },
     {
+      "id": "pm.os-support-fleet-warning",
+      "area": "patch-management",
+      "title": "Out-of-support Windows is flagged across the fleet and can notify",
+      "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-os-support-fleet.mjs",
+        "apps/api/scripts/e2e-os-support.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.326.0",
+      "note": "The owner's request of 2027-01-01 ('add the out-of-support warning'): three of four production computers ran out-of-servicing Windows (10 22H2, 11 21H2, 11 23H2 Pro) and pm.os-servicing-visible showed it only on each computer's Patches and Diagnostics tabs. 0.326 (\u00a7352): every device-list row carries the server's Windows support state with a 'Windows out of support' / 'Support ending soon' StatusBadge, More filters has Windows support (osSupport=ended|ending, a closed value, storable in a saved view, refused in a rule group), the CSV has the columns, the device header has the chip (linking to the Patches tab), and the dashboard's header line counts ended devices, drawn only above zero, linking to the filtered list. All from osSupport() (patching/os-support-fleet.ts); the filter's SQL matches (build, channel) pairs osSupport() puts in that state, so Unknown never counts. Notification: an opt-in monitor kind WINDOWS_SUPPORT (migration 0420), one alert per computer for ended or ending (daysBefore), titled with dates, text saying ESU cannot be seen and giving the fix; notified once, resolved and re-raised only when the cause changes. Not in RECOMMENDED (its set is pinned), so production needs the monitor added once. Evidence: unit-os-support-fleet (CI) 64/0 and e2e-os-support (run-e2e.sh) 53/0 on a scratch database, including one notification per alert across repeated sweeps and ending-to-ended re-raised once. Readiness none until deployed and the monitor is on."
+    },
+    {
+      "id": "pm.quality-update-staleness",
+      "area": "patch-management",
+      "title": "A Windows build that missed a monthly update is flagged, from the stored Security Update Guide months",
+      "docs": "docs/staged-patching.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-os-support-fleet.mjs",
+        "apps/api/scripts/e2e-os-support.mjs"
+      ],
+      "readiness": "none",
+      "release": "0.326.0",
+      "note": "Part 3 of the owner's request of 2027-01-01. Evidence-based from data already stored: the msrc feed's monthly documents (VulnMsrcDoc.releasedAt, VulnMsrcFix build, family and fixed revision; 0.143) and the revision the agent reports (EndpointInventory.osRevision). qualityUpdateLag (patching/os-support-fleet.ts) says behind when a fix for the build and family released more than 45 days ago (30-180 on the monitor) is above the revision, naming the month, KB and revision. The revision's own history is not stored, so nothing claims how long it stood still; patchPosture.history is never read. The feed off or not fresh, an agent before 0.143, no revision, an inventory over 36 hours or a build no stored month covers is unknown with its reason. Shown as the Patch status card's Monthly updates row and the device header's chip, and raised as WINDOWS_SUPPORT's 'behind' cause. Only six months of documents are kept, so a device further behind is named by its oldest stored missed month. Not in the device list filter or the dashboard (pm.quality-update-fleet-view). Readiness none: depends on the msrc feed being on in production."
+    },
+    {
+      "id": "pm.quality-update-fleet-view",
+      "area": "patch-management",
+      "title": "The device list filters and the dashboard counts devices that missed a monthly update",
+      "docs": "docs/staged-patching.md",
+      "release": "0.326",
+      "scope": "future",
+      "scopeReason": "Optional enhancement: the WINDOWS_SUPPORT monitor and the Patch status card already surface a missed monthly update; a list filter would need the stored guide rows joined into the list's derived SQL.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.quality-update-staleness (0.326): the list badge, filter and dashboard count cover end of support only."
+    },
+    {
       "id": "ra.session-recording",
       "area": "remote-access",
       "title": "Session recording under an organization policy: notification, retention, encryption at rest, playback, export and audit",

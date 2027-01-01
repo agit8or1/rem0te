@@ -10,6 +10,7 @@ import {
   SECURITY_KINDS, evaluatePolicyDrift, driftGroupingOf,
   ROTATION_KINDS, evaluateRotation,
   FORECAST_KINDS, evaluateForecast, DRIVE_LETTER,
+  SUPPORT_KINDS, evaluateWindowsSupport,
   type Live, type MonitorStateLike, type RuleLike, type Severity, type Verdict,
 } from './engine';
 import { AlertTicketsService } from './alert-tickets.service';
@@ -25,6 +26,8 @@ import { classifyEvents, classifyThreshold, worse, type Classification } from '.
 import { QualityEngineService } from './quality-engine.service';
 import { netmonGrouping } from './outage-dependencies';
 import { DRIFT_GROUP_KIND, POLICY_ID, driftGroupAlert, driftGroupDecision, driftGroupKeyOf, driftKeyOf } from './drift-alerts';
+import { cleanBuild } from '../security-center/vuln-msrc';
+import { msrcFeedState, qualityFixesFor } from '../patching/quality-fixes';
 import { AlertEvidence, evidence, evidenceOf, observationOrder, recovery, recoveryFrom, type AlertRecovery } from './evidence';
 
 /**
@@ -478,6 +481,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     const rotationWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
     // 0.239: the disk forecast kind, per computer, over its stored volume history.
     const forecastWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
+    // 0.326 (§352): the Windows support kind, per computer, from its inventory and the stored guide months.
+    const supportWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
     // Group membership, once for this tick and never kept past it: the
     // groups that carry a monitor, each evaluated over its whole business.
     const membership = await this.groups.snapshot(rules.filter((r) => r.groupId).map((r) => r.groupId!));
@@ -493,6 +498,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       if (rk.length) rotationWork.push({ ep, rules: rk });
       const fk = eff.filter((r) => FORECAST_KINDS.has(r.kind));
       if (fk.length) forecastWork.push({ ep, rules: fk });
+      const wk = eff.filter((r) => SUPPORT_KINDS.has(r.kind));
+      if (wk.length) supportWork.push({ ep, rules: wk });
       for (const r of eff) {
         const dk = dedupKeyOf(r.key, ep.id);
         valid.add(dk);
@@ -541,11 +548,12 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     }
     const inventoryDue = now.getTime() - this.inventoryAt >= inventoryEveryMs();
     // 0.142: an open drift group is looked at on the same cadence even with no security work left, so a group whose monitor is gone closes.
-    if (inventoryDue && (inventoryWork.length || backupWork.length || securityWork.length || rotationWork.length || await this.prisma.monitorAlert.count({ where: { kind: DRIFT_GROUP_KIND, state: { not: 'RESOLVED' } } }))) {
+    if (inventoryDue && (inventoryWork.length || backupWork.length || securityWork.length || rotationWork.length || supportWork.length || await this.prisma.monitorAlert.count({ where: { kind: DRIFT_GROUP_KIND, state: { not: 'RESOLVED' } } }))) {
       this.inventoryAt = now.getTime();
       if (inventoryWork.length) await this.evaluateInventoryRules(inventoryWork, open, now);
       if (backupWork.length) await this.evaluateBackupRules(backupWork, open, now);
       if (rotationWork.length) await this.evaluateRotationRules(rotationWork, open, now);
+      if (supportWork.length) await this.evaluateSupportRules(supportWork, open, now);
       const buckets = securityWork.length ? await this.evaluatePolicyDriftRules(securityWork, open, now) : new Map<string, DriftBucket>();
       await this.groupPolicyDrift(buckets, now);
     }
@@ -558,6 +566,51 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     for (const [dk, a] of open) {
       if (!valid.has(dk) && !validPrefixes.has(dk.slice(0, dk.lastIndexOf(':') + 1))) await this.resolveOpen(dk, null, 'Closed: the monitor no longer applies to this computer, or the computer was retired.', now);
       void a;
+    }
+  }
+
+  /**
+   * 0.326 (§352, pm.os-support-fleet-warning, pm.quality-update-staleness):
+   * WINDOWS_SUPPORT on the inventory cadence, from the stored inventory and
+   * the msrc feed's stored months (engine.ts evaluateWindowsSupport). One
+   * alert per computer. An open alert is left alone while its cause and title
+   * are the same, so nothing is notified twice; a changed cause (ending →
+   * ended, behind → ended) resolves it and raises the new one, which is
+   * notified once. Unknown clears.
+   */
+  private async evaluateSupportRules(work: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[], open: Map<string, { id: string; dedupKey: string; title: string; detail?: unknown }>, now: Date) {
+    const ids = work.map((w) => w.ep.id);
+    const facts = new Map<string, { platform: string | null; agentVersion: string | null; osCaption: string | null; osBuild: string | null; osRevision: number | null; inventoryAt: number | null }>();
+    for (let i = 0; i < ids.length; i += 500) {
+      const rows = await this.prisma.endpoint.findMany({
+        where: { id: { in: ids.slice(i, i + 500) } },
+        select: { id: true, platform: true, agentVersion: true, inventory: { select: { osCaption: true, osBuild: true, osRevision: true, collectedAt: true } } },
+      });
+      for (const r of rows) facts.set(r.id, { platform: r.platform, agentVersion: r.agentVersion, osCaption: r.inventory?.osCaption ?? null, osBuild: r.inventory?.osBuild ?? null, osRevision: r.inventory?.osRevision ?? null, inventoryAt: r.inventory?.collectedAt?.getTime() ?? null });
+    }
+    const feed = await msrcFeedState(this.prisma, now.getTime());
+    const fixes = await qualityFixesFor(this.prisma, [...facts.values()].map((f) => cleanBuild(f.osBuild)).filter((b): b is string => !!b), feed);
+    for (const { ep, rules } of work) {
+      const f = facts.get(ep.id);
+      if (!f) continue;
+      const build = cleanBuild(f.osBuild);
+      for (const r of rules) {
+        try {
+          const dk = dedupKeyOf(r.key, ep.id);
+          const v = evaluateWindowsSupport(r, f, ep.name, build ? fixes.get(build) ?? [] : [], feed, EMPTY_STATE, now);
+          const was = open.get(dk);
+          if (v.verdict === 'breach') {
+            const wasCause = (was?.detail as { cause?: unknown } | null | undefined)?.cause;
+            if (was && wasCause !== v.detail.cause) await this.resolveOpen(dk, null, `Cleared: the cause changed (${String(wasCause ?? 'unknown')} → ${String(v.detail.cause)}); a new alert says so.`, now);
+            else if (was && was.title === v.title.slice(0, 300)) continue;
+            await this.raise(ep, r, v.title, v.detail, now, false, dk);
+          } else if (v.verdict === 'ok' && was) {
+            await this.resolveOpen(dk, null, 'Cleared: this Windows build is supported and no stored monthly update is missing, or the state can no longer be judged from the inventory.', now, recoveryFrom(v.evidence, now));
+          }
+        } catch (e) {
+          this.logger.warn(`windows support monitor ${r.key} on ${ep.id}: ${(e as Error).message}`);
+        }
+      }
     }
   }
 

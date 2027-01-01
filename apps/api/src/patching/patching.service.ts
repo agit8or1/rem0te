@@ -25,6 +25,9 @@ import { BlackoutService } from '../blackouts/blackout.service';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { devicePatchState, tallyDeviceStates, type DevicePatchState } from './device-state';
 import { osSupport } from '../diagnostics-catalog/interpret';
+import { fleetOsSupport, qualityUpdateLag } from './os-support-fleet';
+import { msrcFeedState, qualityFixesFor } from './quality-fixes';
+import { cleanBuild } from '../security-center/vuln-msrc';
 
 /**
  * Staged Windows patching (v0.27).
@@ -177,14 +180,30 @@ export class PatchingService {
   async endpointPatches(actor: ActorContext, endpointId: string) {
     await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     const [inv, ep] = await Promise.all([
-      this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { patchPosture: true, patchScannedAt: true, pendingUpdates: true, rebootRequired: true, updatesCheckedAt: true, osCaption: true, osBuild: true, collectedAt: true } }),
-      this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, name: true, hostname: true, customerId: true, lastSeenAt: true, updateChannel: true, agentActions: true, patchScanRequestedAt: true, site: { select: { timezone: true } } } }),
+      this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { patchPosture: true, patchScannedAt: true, pendingUpdates: true, rebootRequired: true, updatesCheckedAt: true, osCaption: true, osBuild: true, osRevision: true, collectedAt: true } }),
+      this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, name: true, hostname: true, customerId: true, platform: true, agentVersion: true, lastSeenAt: true, updateChannel: true, agentActions: true, patchScanRequestedAt: true, site: { select: { timezone: true } } } }),
     ]);
     const p = Posture.safeParse(inv?.patchPosture);
     const posture = p.success ? p.data : null;
     const after = ep ? await this.afterInstall(ep, inv?.patchScannedAt ?? null, posture) : null;
     const viewer = await this.prisma.user.findUnique({ where: { id: actor.userId }, select: { timeZone: true } });
+    // 0.326 (§352, pm.quality-update-staleness): a monthly update Microsoft
+    // released more than 45 days ago that this revision lacks, from the msrc
+    // feed's stored months (os-support-fleet.ts qualityUpdateLag). Unknown is never current.
+    const nowMs = Date.now();
+    const feed = await msrcFeedState(this.prisma, nowMs);
+    const build = cleanBuild(inv?.osBuild);
+    const fixes = build ? (await qualityFixesFor(this.prisma, [build], feed)).get(build) ?? [] : [];
+    const windowsSupport = fleetOsSupport({ platform: ep?.platform ?? null, osCaption: inv?.osCaption ?? null, osBuild: inv?.osBuild ?? null, inventoryAt: inv?.collectedAt ?? null }, nowMs);
+    const supportEnded = windowsSupport.state === 'ended';
+    const qualityUpdates = qualityUpdateLag({
+      platform: ep?.platform ?? null, agentVersion: ep?.agentVersion ?? null, osCaption: inv?.osCaption ?? null, osBuild: inv?.osBuild ?? null,
+      osRevision: inv?.osRevision ?? null, inventoryAt: inv?.collectedAt?.getTime() ?? null,
+    }, fixes, feed, nowMs, { supportEnded });
     return {
+      /** 0.326 (§352): the device header's Windows support chip; Windows only, osSupport()'s decision (os-support-fleet.ts). */
+      windowsSupport,
+      qualityUpdates,
       /** 0.52: the latest install on this computer, its progress and result, and what follows it (restart, scan). */
       afterInstall: after?.view ?? null,
       /** 0.52: the zones a schedule can be given in: the computer's site, and the viewer's own (profile). */

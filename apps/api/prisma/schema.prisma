@@ -4259,6 +4259,7 @@ enum MonitorKind {
   SECURITY_POLICY_DRIFT // 0.133: a computer out of a security policy's compliance, from the drift history (opt-in, §125)
   CREDENTIAL_ROTATION // 0.211: a staged password rotation not acknowledged in time, or rotate after use given up (opt-in, §206)
   DISK_FORECAST // 0.239: a fixed drive forecast to be full within N days, from its stored volume history (opt-in, §235)
+  WINDOWS_SUPPORT // 0.326: Windows out of support, ending soon, or missing a monthly update (§352)
 }
 
 enum AlertSeverity {

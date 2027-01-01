@@ -47,6 +47,8 @@ import { warrantyState, WARRANTY_STATE_LABEL } from '../warranty/vendors';
 import { myDeviceIds } from '../navigation/my-device-items';
 import { CLASSIFICATIONS } from '../patching/posture';
 import { drillIds, inventoryStateSql } from '../reports/fleet-sql';
+import { osSupportSql } from '../patching/os-support-sql';
+import { fleetOsSupport } from '../patching/os-support-fleet';
 import { inventoryStateOf, retiredReasonOf, type InventoryState } from '../common/inventory-state';
 import { readInventoryStale } from './inventory-settings';
 import { drillFamily, DRILL_SET_TOKEN } from '../reports/drilldowns';
@@ -79,6 +81,8 @@ interface SqlRow {
   customerId: string | null; customerName: string | null; siteId: string | null; siteName: string | null;
   groups: { id: string; name: string; kind?: 'static' | 'rule' }[] | null;
   osCaption: string | null; loggedOnUser: string | null; liveSampledAt: Date | null;
+  /** 0.326 (§352): for the Windows support badge (os-support-fleet.ts). */
+  osBuild: string | null; inventoryAt: Date | null;
   cpuLoadPercent: number | null; memoryTotalMb: number | null; memoryFreeMb: number | null;
   systemDiskTotalMb: number | null; systemDiskFreeMb: number | null;
   patchSource: 'signed_agent_scan' | 'standard_agent_scan' | null; patchAt: Date | null;
@@ -226,6 +230,9 @@ export class EndpointListService {
       if (f.inventoryStaleMs === undefined) throw new Error('inventory filter without its threshold');
       out.push(Prisma.sql`${inventoryStateSql(Date.now(), f.inventoryStaleMs)} = ${f.inventory}::text`);
     }
+    // 0.326 (§352): Windows support ended or ending, by osSupport()'s own
+    // pairs (patching/os-support-sql.ts). Unknown never matches.
+    if (f.osSupport) out.push(Prisma.sql`${osSupportSql(f.osSupport, Date.now())}`);
     if (f.restartPending) out.push(Prisma.sql`d.reboot_pending IS TRUE`);
     if (f.alerts === 'any') out.push(Prisma.sql`al.alert_count > 0`);
     if (f.alerts === 'critical') out.push(Prisma.sql`al.alert_worst = 3`);
@@ -398,7 +405,7 @@ export class EndpointListService {
              e."accessMode"::text AS "accessMode", e."deviceClass"::text AS "deviceClass", e."agentVersion", e."updateChannel", e."agentSha256",
              e."customerId", c.name AS "customerName", e."siteId", s.name AS "siteName",
              gm.groups,
-             i."osCaption", i."loggedOnUser", i."liveSampledAt", i."cpuLoadPercent", i."memoryTotalMb", i."memoryFreeMb",
+             i."osCaption", i."osBuild", i."collectedAt" AS "inventoryAt", i."loggedOnUser", i."liveSampledAt", i."cpuLoadPercent", i."memoryTotalMb", i."memoryFreeMb",
              i."systemDiskTotalMb", i."systemDiskFreeMb",
              d.patch_source AS "patchSource", d.patch_at AS "patchAt", d.patch_pending AS "patchPending", d.reboot_pending AS "rebootPending",
              al.alert_count AS "alertCount", al.alert_worst AS "alertWorst",
@@ -668,6 +675,8 @@ export class EndpointListService {
       // 0.56: what the device page's Hardware card already shows this caller, for the Warranty column's support link.
       hardware: { manufacturer: r.manufacturer, model: r.model, serialNumber: r.serialNumber },
       warranty: { endsAt: r.warrantyEndsAt, state: warrantyState(r.warrantyEndsAt, now) },
+      // 0.326 (§352): Windows support by osSupport() (os-support-fleet.ts), decided here, never in the browser.
+      osSupport: (({ state, endsOn, detail }) => ({ state, endsOn, detail }))(fleetOsSupport({ platform: r.platform, osCaption: r.osCaption, osBuild: r.osBuild, inventoryAt: r.inventoryAt ? new Date(r.inventoryAt) : null }, now)),
     };
   }
 
@@ -795,6 +804,7 @@ export class EndpointListService {
       'Pending updates', 'Restart pending', 'Update scan source', 'Update scan (UTC)', 'Update scan stale',
       'Warranty', 'Warranty ends (UTC)',
       'Inventory state', 'Retired reason', 'Billing exclusion',
+      'Windows support', 'Windows support ends',
       ...(alerts.visible ? ['Open alerts', 'Worst alert'] : []),
     ];
     const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : '');
@@ -806,6 +816,7 @@ export class EndpointListService {
       v.patches.pendingCount ?? '', yn(v.patches.rebootPending), v.patches.source, iso(v.patches.checkedAt), yn(v.patches.stale),
       WARRANTY_STATE_LABEL[v.warranty.state], iso(v.warranty.endsAt),
       v.inventory.state, v.inventory.retiredReason ?? '', v.inventory.billingExclusion,
+      v.osSupport.state, v.osSupport.endsOn ?? '',
       ...(alerts.visible ? [v.alerts ? v.alerts.open : '', v.alerts?.worst ?? ''] : []),
     ])].map((cells) => cells.map(csvCell).join(','));
 
@@ -824,7 +835,7 @@ export class EndpointListService {
           rustdeskMin: q.rustdeskMin ?? null, rustdeskMax: q.rustdeskMax ?? null,
           notSeenDays: q.notSeenDays ?? null, seenWithinDays: q.seenWithinDays ?? null,
           warranty: q.warranty ?? null, windowsRole: q.windowsRole ?? null, deviceClass: q.deviceClass ?? null, mine: q.mine ?? null,
-          inventory: q.inventory ?? null, exclusion: q.exclusion ?? null,
+          inventory: q.inventory ?? null, exclusion: q.exclusion ?? null, osSupport: q.osSupport ?? null,
           ...(q.drill ? { drill: q.drill, ...(q.drillDays ? { drillDays: q.drillDays } : {}), ...(q.drillEntry ? { drillEntry: q.drillEntry } : {}) } : {}),
         },
         ...(q.ids ? { selection: { requested: q.ids.length, ids: q.ids } } : {}),

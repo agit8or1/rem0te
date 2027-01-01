@@ -170,6 +170,15 @@ const KIND: Record<MonitorKindId, { label: string; hint: string; fields: { k: st
       { k: 'mounts', label: 'Only these mount points (Linux, macOS)', type: 'mounts', def: [] }, { k: 'exceptMounts', label: 'Except these mount points', type: 'mounts', def: [] },
     ],
   },
+  // 0.326 (§352). Never in “Add recommended”: add it here. One alert per Windows device; reads only what is stored.
+  WINDOWS_SUPPORT: {
+    label: 'Windows support',
+    hint: 'A Windows device whose build no longer receives security updates (Rem0te’s end-of-servicing table, from the caption and build its inventory reports), whose support ends within the days given, or, when the Security Update Guide feed is on and current (Security → Vulnerabilities), whose Windows revision lacks a monthly update Microsoft released more than the days given ago. Extended Security Updates cannot be seen from here. A build the table does not know, a device that is not Windows, or a feed that is off never raises it. One alert per device, notified once; it is raised again only when the cause changes (ending soon to out of support), and clears when the inventory reports a supported build or a revision with the update. Off until someone adds it.',
+    fields: [
+      { k: 'daysBefore', label: 'Also alert this many days before support ends (0 = only once ended)', type: 'int', def: 90 },
+      { k: 'behindDays', label: 'Alert on a monthly update missing for this many days (30–180; 0 = off)', type: 'int', def: 45 },
+    ],
+  },
 
 };
 

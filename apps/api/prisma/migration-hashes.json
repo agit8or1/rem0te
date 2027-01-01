@@ -933,6 +933,10 @@
     {
       "name": "0410_user_username",
       "sha256": "78fad60ae153e204b5e0b1c2f1825122fc3a3cac4b9f42b81646569047702a22"
+    },
+    {
+      "name": "0420_windows_support_monitor",
+      "sha256": "665b91ba7beb6b5e39ccab0cfa136a5374239395e64ef55ed6bd718da7ffdef7"
     }
   ]
 }

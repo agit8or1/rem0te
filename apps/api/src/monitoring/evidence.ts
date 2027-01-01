@@ -211,6 +211,8 @@ export const EVIDENCE_BY_KIND: Readonly<Record<string, { metric: string; unit: E
   SECURITY_POLICY_DRIFT_GROUP: { metric: 'security_policy.computers_not_compliant', unit: 'count', source: 'security_score' },
   CREDENTIAL_ROTATION: { metric: 'rotation.hours_since_staged', unit: 'hours', source: 'rotation_record' },
   DISK_FORECAST: { metric: 'volume.days_to_full', unit: 'days', source: 'disk_history' },
+  // 0.326 (§352): subject 'end of support' (days left, negative once ended) or 'monthly update' (days since the missed update was released).
+  WINDOWS_SUPPORT: { metric: 'windows.servicing_days', unit: 'days', source: 'inventory' },
   SITE_OUTAGE: { metric: 'site.offline_percent', unit: 'percent', source: 'server_sweep' },
   NETWORK_MONITOR: { metric: 'network.check_failures', unit: 'count', source: 'network_check' },
 });

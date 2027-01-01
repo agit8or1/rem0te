@@ -5,6 +5,73 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.326.0] — 2027-01-01 · *Sundial*
+
+The out-of-support warning (the owner's request of 2027-01-01). A
+production computer on Windows 10 22H2 (build 19045.6456, the October 2025
+cumulative) showed "Your device is missing important security and quality
+fixes", and Windows Update offered it only MSRT and drivers: Windows 10 is
+out of servicing and no Extended Security Updates arrive. Three of four
+production computers run out-of-servicing builds. 0.237 (§233) knew, but only
+on each computer's own Patches and Diagnostics tabs and in a patch policy's
+"nothing to install" sentence. Nothing was fleet-wide and nothing notified.
+
+- **Fleet visibility (§352).** Every device-list row carries the server's
+  Windows support state. *Windows out of support* or *Support ending soon*
+  (within 90 days) is a StatusBadge in the OS column; supported, unknown and
+  non-Windows draw nothing. **More filters → Windows support**
+  (`osSupport=ended|ending`) lists them. The value is closed (anything else is
+  a 400), a saved view may keep it, and a rule group refuses it by name. The
+  CSV gains *Windows support* and *Windows support ends*. The device header
+  shows the same chip, linking to the Patches tab. The dashboard's header line
+  says "N devices run Windows out of support" only when N is above zero, and
+  links to the filtered list, keeping the customer. Everything is decided by
+  osSupport() (`patching/os-support-fleet.ts`). The filter's and the count's
+  SQL (`os-support-sql.ts`) match (build, channel) pairs that osSupport()
+  itself puts in that state, so the list, the count and the Patches tab agree.
+  A build the table does not know, no inventory, a table over a year old and
+  a device that is not Windows never count.
+- **Notification: the Windows support monitor** (`WINDOWS_SUPPORT`, migration
+  0420, opt-in like *Hardware warranty ending*). It raises one alert per
+  device: support ended, ends within *daysBefore* days (default 90), or a
+  monthly update missed (below). Titles carry dates, never a day count. The
+  text says Extended Security Updates cannot be seen from here and gives the
+  fix (upgrade to a supported release, or ESU where Microsoft offers it). An
+  open alert with the same cause and title is left alone, so it is notified
+  once. A changed cause (ending to ended) resolves it and raises the new one,
+  notified once more. A supported build resolves it. It is **not** in *Add
+  recommended*, because that set is pinned by several tests and §51. On a
+  live server the monitor must be added once (Settings → Monitoring, kind
+  *Windows support*, global or per customer) before anything notifies.
+- **A missed monthly update.** The Patch status card gains a *Monthly updates*
+  row, the header a chip, and the monitor a *behind* cause (*behindDays*,
+  default 45, 30–180, 0 = off). All three compare the revision the agent
+  reports (UBR) with the Security Update Guide months the msrc feed already
+  stores. When a fix for the build and family released more than that many
+  days ago is above the revision, they name the month, the KB and the
+  revision. This catches a supported build whose updates stalled. The feed
+  off or not current, an agent before 0.143, no revision, an inventory over
+  36 hours old or an uncovered build is *unknown* with its reason, never
+  current. `patchPosture.history` is never read. The revision's history is not
+  stored, so nothing claims how long it stood still.
+- **Pinned lists changed, disclosed:** §288's count of monitor kinds (20 to
+  21, with WINDOWS_SUPPORT's evidence entry, said in §352). The kind-position
+  and kind-count checks of `unit-backups`, `unit-disk-forecast` (0184's CHECK
+  is now the first 20 kinds), `unit-rotation-alerts`, `unit-security-alerts`
+  and `unit-alert-evidence` (which also raises the new kind). And
+  `unit-alert-conditions` reads 0420 as the newest ticket-kinds CHECK.
+- **Tests:** `unit-os-support-fleet.mjs` (new, CI) 64 passed;
+  `e2e-os-support.mjs` (new, run-e2e.sh, scratch database, loopback webhook)
+  53 passed. Also on a scratch database: route-object-scope 1,323,
+  device-list 168, device-views 142, dynamic-groups 100, dashboard 58,
+  monitoring 201, warranty 64, disk-forecast 49 and fleet-aggregates 164, all
+  passing. `e2e-patch-policies` was NOT RUN (it needs the Go release
+  binaries), and neither was the browser suite.
+
+Roadmap: `pm.os-support-fleet-warning` (new, complete/automated),
+`pm.quality-update-staleness` (new, complete/automated),
+`pm.quality-update-fleet-view` (new, future)
+
 ## [0.325.10] — 2027-01-01 · *Bastion*
 
 Fixes the code-scanning findings that pull request #461 added. The

@@ -124,6 +124,21 @@ function attentionItems(
     items.push({ key: 'restart', tone: 'warning', icon: RotateCw, label: 'Restart pending', detail: inv.inventory.updatesCheckedAt ? `checked ${ago(inv.inventory.updatesCheckedAt)}` : undefined, tab: 'patches' });
   }
 
+  // 0.326 (§352): Windows out of support, or ending soon, as the server decided it; the Patches tab explains it.
+  const ws = patches.data?.windowsSupport;
+  if (ws && (ws.state === 'ended' || ws.state === 'ending')) {
+    items.push({
+      key: 'os-support', tone: ws.state === 'ended' ? 'critical' : 'warning', icon: AlertTriangle,
+      label: ws.state === 'ended' ? 'Windows out of support' : 'Support ending soon', detail: ws.endsOn ? `${ws.state === 'ended' ? 'ended' : 'ends'} ${ws.endsOn}` : undefined,
+      tab: 'patches', title: ws.detail,
+    });
+  }
+  // 0.326 (pm.quality-update-staleness): a monthly update released more than 45 days ago that this revision lacks.
+  const qu = patches.data?.qualityUpdates;
+  if (qu?.state === 'behind' && qu.missing) {
+    items.push({ key: 'monthly-update', tone: 'warning', icon: PackageCheck, label: 'Monthly update missing', detail: `released ${qu.missing.releasedAt}`, tab: 'patches', title: qu.detail });
+  }
+
   // The agent — which decides what the rest of the page can show.
   if (inv && agent.kind !== 'rustdesk-only') {
     if (!inv.agentBound) {
