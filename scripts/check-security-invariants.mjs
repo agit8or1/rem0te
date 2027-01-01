@@ -25699,7 +25699,7 @@ function literalDispatch(source, paths) {
   const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
   const FOUR = ['credential.reveal', 'monitoring.eventcollect', 'apikey.create', 'temporary.activate'];
-  const entry = (k) => (cat.match(new RegExp(`\\{ key: '${k.replace(/\./g, '\\.')}', group: '[^']+', label: '[^']+', default: '(ask|off)',`)) ?? [])[1];
+  const entry = (k) => (cat.match(new RegExp(`\\{ key: '${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}', group: '[^']+', label: '[^']+', default: '(ask|off)',`)) ?? [])[1];
   check('§340: the four ask by default; deciding temporary access (temporary.access) stays off',
     FOUR.every((k) => entry(k) === 'ask') && entry('temporary.access') === 'off',
     `confirm-catalog.ts: ${JSON.stringify(Object.fromEntries([...FOUR, 'temporary.access'].map((k) => [k, entry(k)])))}`);

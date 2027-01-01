@@ -5,6 +5,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.10] — 2027-01-01 · *Bastion*
+
+Fixes the code-scanning findings that pull request #461 added. The
+repository's own Semgrep gate and both CodeQL analyses passed. GitHub's
+separate code-scanning check failed on 14 new alerts, because it does not
+read inline `nosemgrep` annotations and judges only what is new on the
+merge ref.
+
+- **Fixed (8 alerts, all in tooling or tests, none reachable from the
+  product):**
+  - Two generators escaped `|` but not `\` in a markdown table cell, so a
+    backslash before a pipe could split the cell. These are
+    `gen-security-matrix.mjs` and `release-decision.mjs`'s job summary;
+    backslashes are now escaped first. The regenerated files are
+    byte-identical, and `unit-release-decision.mjs` gains a case that fails
+    on the old code.
+  - §340's check regex-escaped a key for `.` only. Its keys come from a
+    constant list, and the check means the same as before; the key is now
+    fully escaped.
+  - Two e2e suites picked an address offset with `randomBytes(1)[0] % 200`;
+    they now use `randomInt(200)`.
+  - A no-op `.replace` was removed from a unit test's expected value.
+- **False positives (8 alerts):** recorded with reasons in
+  `docs/security-scans.md` ("Triaged 2027-01-01"). None is dismissed on
+  GitHub; dismissing them is for the owner.
+
+Roadmap: no item moved
+
 ## [0.325.9] — 2026-12-30 · *Bastion*
 
 Integration fixes after merging the owner's cs-r24 (0.321.2–0.321.3) into

@@ -32,7 +32,7 @@ import { authenticator } from './lib/test-authenticator.mjs';
 import { freshTotp } from './lib/totp-fresh.mjs';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -54,7 +54,7 @@ const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1
 const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ipN = 0;
-const blk = randomBytes(1)[0] % 200;
+const blk = randomInt(200);
 const freshIp = () => `198.51.100.${((blk + ipN++) % 250) + 1}`;
 
 const env = {

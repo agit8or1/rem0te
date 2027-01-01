@@ -1139,6 +1139,27 @@ Raised on the stack pull requests' merge refs and on `main`:
 | 480 | CodeQL | `go/weak-sensitive-data-hashing` | `tools/windows-installer/cmd/rem0te-action-sim/linuxworker_linux.go:70` | used in tests | The action simulator's stand-in RustDesk writes the SHA-256 of the test password it was given so the e2e can compare it (0.309, §313). Never shipped. |
 | 481 | CodeQL | `js/insufficient-password-hash` | `apps/api/scripts/e2e-linux-worker.mjs:85` | used in tests | As #273: the suite hashes its own random test password to compare with the simulator's record. |
 
+### Triaged 2027-01-01 (0.325.10)
+
+Raised on pull request #461's merge ref. The repository's own Semgrep gate
+passed, because it honours the inline `nosemgrep` annotations. GitHub's
+code-scanning check does not, so it failed. The eight fixed alerts close when
+the next analysis runs. The false positives are recorded here and are **not
+dismissed on GitHub**: dismissing them is for the owner.
+
+| # | Tool | Rule | Location | Disposition | Reason |
+|---|---|---|---|---|---|
+| 497 | CodeQL | `js/identity-replacement` | `apps/api/scripts/unit-defensive-contracts.mjs:140` | fixed | A no-op `.replace` left in a test's expected value; removed. |
+| 498–501 | CodeQL | `js/biased-cryptographic-random` | `apps/api/scripts/e2e-authz-matrix.mjs:55`, `e2e-username-sign-in.mjs:57` | fixed | A test's address-block offset used `randomBytes(1)[0] % 200`, which is slightly biased. It is not a secret, but `randomInt(200)` is the right call. |
+| 502 | CodeQL | `js/incomplete-sanitization` | `scripts/gen-security-matrix.mjs:48` | fixed | A table cell escaped `\|` but not `\\`, so a backslash before a pipe could split the cell. Backslashes are now escaped first. The generated files are unchanged. |
+| 503 | CodeQL | `js/incomplete-sanitization` | `scripts/release-decision.mjs:288` | fixed | As #502, in the job summary's table. `unit-release-decision.mjs` now covers it. |
+| 504 | CodeQL | `js/incomplete-sanitization` | `scripts/check-security-invariants.mjs` (§340) | fixed | The key was regex-escaped for `.` only. Every key comes from a constant list, but it is now fully escaped. The check's meaning is unchanged. |
+| 505 | CodeQL | `js/http-to-file-access` | `apps/api/src/tenants/tenants.controller.ts:134` | false positive | Storing the uploaded logo is the feature. The stored name is server-generated (`randomBytes`), not taken from the request. The bytes are judged by their signature before writing (§351), and the temporary file is created exclusively (`wx`). |
+| 508 | Semgrep | `path-join-resolve-traversal` | `apps/api/src/tenants/tenants.controller.ts:135` | false positive | As #505: both joined names are random hex the server drew, under a fixed `UPLOAD_DIR`. |
+| 506, 507 | CodeQL | `js/user-controlled-bypass` | `apps/api/src/auth/auth.service.ts:656,662` | false positive | The condition skips the current-password check only when the submitted username equals the current one. In that case nothing is written (`usernameChange` stays null). Any real change requires the password (§343, `e2e-username-sign-in.mjs`). |
+| 509, 510 | Semgrep | `dangerous-exec-command` | `tools/windows-installer/action_windows.go:250`, `platform_windows.go:432` | false positive | As the 18 earlier dismissals of this rule: a fixed or absolute program, an argument array and no shell. Both sites carry the reviewed `nosemgrep` and are counted by §348. |
+| 488, 489 | Semgrep | `detect-non-literal-regexp`, `regex-dos` | `apps/api/src/event-log-collection/redact.ts:78` | false positive | The expressions are compiled from the module's constant table, never from input. Each message is cut to `MESSAGE_MAX` (2,000) characters before any expression runs. |
+
 ## Semgrep gate and the 2026-12-12 audit (0.195)
 
 The independent audit of 2026-12-12 noted that Semgrep reported six findings

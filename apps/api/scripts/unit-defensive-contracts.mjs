@@ -137,7 +137,7 @@ const J = (x) => JSON.stringify(x);
   check(loggablePath('/api/v1/public/install/windows.msi?token=SECRET') === '/api/v1/public/install/windows.msi', 'the query string is dropped', loggablePath('/x?token=SECRET'));
   check(!/[\r\n]/.test(loggablePath('/a\r\nFAKE 200 OK')) && loggablePath('/a\nb') === '/a\\x0ab', 'control characters in a path are escaped', loggablePath('/a\nb'));
   check(loggablePath('/' + 'x'.repeat(2000)).length === 512, 'a path is bounded');
-  check(oneLine('device said:\r\n[Nest] 1 - LOG forged') === 'device said:\\x0d\\x0a[Nest] 1 - LOG forged' && oneLine('tab\tok') === 'tab\tok' && oneLine('a b') === 'a\\x2028b'.replace('x2028', 'x2028'), 'a message is one line; a tab is kept', oneLine('a\r\nb'));
+  check(oneLine('device said:\r\n[Nest] 1 - LOG forged') === 'device said:\\x0d\\x0a[Nest] 1 - LOG forged' && oneLine('tab\tok') === 'tab\tok' && oneLine('a b') === 'a\\x2028b', 'a message is one line; a tab is kept', oneLine('a\r\nb'));
   // The logger itself: capture what it writes.
   const lines = [];
   const orig = process.stdout.write.bind(process.stdout);

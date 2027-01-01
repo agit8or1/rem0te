@@ -29,7 +29,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,7 +52,7 @@ const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1
 const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ipN = 0;
-const blk = randomBytes(1)[0] % 200;
+const blk = randomInt(200);
 const freshIp = () => `198.51.100.${((blk + ipN++) % 250) + 1}`;
 
 const env = {

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decide, verify, policyFiles, digestFiles, recordDigest, ACTIONS, LOCKFILES } from './release-decision.mjs';
+import { decide, verify, policyFiles, digestFiles, recordDigest, summaryMarkdown, ACTIONS, LOCKFILES } from './release-decision.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FX = 'security/fixtures/release-decision';
@@ -144,6 +144,14 @@ try {
   const r5 = run(['--context', path.join(ROOT, FX, 'context.json'), '--verify', out]);
   check('CLI: --verify of a denied record exits 1', r5.status === 1 && JSON.parse(r5.stdout).allowed === false, r5.stdout);
 } finally { rmSync(tmp, { recursive: true, force: true }); }
+
+// 0.325.10: a reason's backslash is escaped before its pipe, so `a\|b` cannot
+// turn the escape into a literal backslash and split the table cell (CodeQL
+// js/incomplete-sanitization).
+{
+  const md = summaryMarkdown({ advisory: true, decision: 'deny', action: 'x', binding: { commit: 'c', policyDigest: { digest: '0'.repeat(64) } }, reason: 'r', nextSafeAction: 'n', allowedActions: [], expiresAt: 'e', controls: [{ id: 'k', state: 'failed', reason: 'a\\|b' }] });
+  check('summary: a backslash before a pipe stays inside its cell', md.includes('| a\\\\\\|b |'), md.split('\n').pop());
+}
 
 console.log(`release-decision: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

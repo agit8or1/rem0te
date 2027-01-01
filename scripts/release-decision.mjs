@@ -285,7 +285,7 @@ export function verify(record, { ctx, action, artifact = null, readBytes, policy
 }
 
 export function summaryMarkdown(r) {
-  const row = (c) => `| \`${c.id}\` | **${c.state}** | ${String(c.reason).replace(/\|/g, '\\|')} |`;
+  const row = (c) => `| \`${c.id}\` | **${c.state}** | ${String(c.reason).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')} |`;
   return [
     `## Release decision${r.advisory ? ' (advisory: gates nothing)' : ''}`, '',
     `**${r.decision.toUpperCase()}** — ${r.action} for \`${r.binding.commit}\``, '',
